@@ -134,6 +134,7 @@
 | `codeblocks.clangd.restartOnActiveProjectSwitch` | boolean | `true` |  | 切换活动工程且编译数据库实际变化时重启 clangd。 |
 | `codeblocks.clangd.refreshOnExternalChange` | boolean | `true` |  | 工作区 C/C++ 源/头文件被编辑器外改写时，发送一次 `textDocument/didSave` 让 clangd 重解析已打开文件（不写盘/不重启或重建索引；本地保存不重复触发）。 |
 | `codeblocks.clangd.restartOnConfigChange` | boolean | `true` |  | 生成的 clangd 用户配置实际变化，或工程 `.clangd` / 用户 `config.yaml` 被扩展之外编辑时重启 clangd，让已打开文件立即应用新配置（clangd 不监听配置文件；启动恢复期间仍跳过）；关闭后新配置在下次编辑/保存或手动重启后生效。 |
+| `codeblocks.clangd.logExternalRefresh` | boolean | `false` |  | 窗口焦点兜底触发 clangd 重解析已打开文件时，是否在输出通道打印一行日志。默认关闭保持输出安静；只影响这条日志，不改变刷新行为。 |
 | `codeblocks.clangd.forcedIncludes` | array | `["global.h"]` |  | 分析头文件时强制预包含的基础头；按 include 搜索目录查找，存在则加 `-include`。 |
 | `codeblocks.clangd.suppressedWarnings` | array | `["-Wunused-function","redefinition_different_typedef"]` |  | 写入 clangd `Diagnostics.Suppress` 的诊断抑制列表。 |
 | `codeblocks.clangd.suppressHeaderDiagnostics` | boolean | `true` |  | 头文件单独分析时压制全部诊断（`.c` 不受影响）。 |

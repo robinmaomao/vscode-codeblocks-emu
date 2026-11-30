@@ -230,7 +230,7 @@ code --extensionDevelopmentPath="." --disable-extensions --new-window
 | `codeblocks.clangd.queryDriver` | `false` | 开启后若 `clangd.arguments` 缺 `--query-driver` 则在输出通道提示（命令 `Configure clangd --query-driver` 可一键写入） |
 | `codeblocks.clangd.extraConfig` | `""` | 自由 YAML，作为同作用域**后置**片段注入（可覆盖扩展写入的任意键；扩展自动补 `If.PathMatch`） |
 
-> 完整 98 项设置（10 个分区，中英双语描述）见 [docs/guide/settings.md](./docs/guide/settings.md)（英文版 [settings.en.md](./docs/guide/settings.en.md)）。另有 clangd 命令：`Code::Blocks: Clean Stale clangd Config Fragments`（清理失效片段 + 孤儿缓存目录，预览后确认）、`Code::Blocks: Configure clangd --query-driver`（交叉编译器保真）与 `Code::Blocks: Refresh clangd Diagnostics`（外部改动后只刷新已打开文件诊断，不重启/不重建索引）。
+> 完整 99 项设置（10 个分区，中英双语描述）见 [docs/guide/settings.md](./docs/guide/settings.md)（英文版 [settings.en.md](./docs/guide/settings.en.md)）。另有 clangd 命令：`Code::Blocks: Clean Stale clangd Config Fragments`（清理失效片段 + 孤儿缓存目录，预览后确认）、`Code::Blocks: Configure clangd --query-driver`（交叉编译器保真）与 `Code::Blocks: Refresh clangd Diagnostics`（外部改动后只刷新已打开文件诊断，不重启/不重建索引）。
 
 ## 架构
 

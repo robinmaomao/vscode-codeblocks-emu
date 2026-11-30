@@ -8,7 +8,7 @@
 
 | 层 | 命令 | 本轮结果 | 说明 |
 |----|------|----------|------|
-| L-1 契约 | `npm run test:contract` | **3/3** | 契约 44 项 + 文档一致性 6 项 + 设置契约 789 断言 |
+| L-1 契约 | `npm run test:contract` | **3/3** | 契约 44 项 + 文档一致性 6 项 + 设置契约 795 断言 |
 | 无头层（unit） | `npm test` | **TOTAL=238 FAIL=0 SKIP=1** | SKIP=`tests/test-writer.js`；新增 `test-clangd-external-refresh` **54** 断言 |
 | L1 端到端 | `npm run test:e2e` | **7/7** | 沿用 0.10.0（本版仅改 clangd 刷新与文档）：边界 39 pass / 2 skip、构建矩阵 48、ccache 21、CLI 构建 7、CLI 调试 8、调试 141 pass / 1 skip、链接期诊断 9、工具链 42 pass / 2 skip |
 | L3 视觉 | `npm run test:visual` | **26/26** | 沿用 0.10.0（未改 UI）：dark/light 各一套 |
@@ -21,7 +21,7 @@
 
 | 用例 | 结果 | 覆盖点 |
 |---|---|---|
-| `test-clangd-external-refresh` | **54 pass** | 扩展名判定、刷新真值表、保存宽限、去抖合并、焦点节流、watcher 注册/释放、`.clangd` 变化触发重启、`restartOnConfigChange=false` 不重启、同步抛错/异步拒绝不产生未处理异常 |
+| `test-clangd-external-refresh` | **57 pass** | 扩展名判定、刷新真值表、保存宽限、去抖合并、焦点节流、日志开关、watcher 注册/释放、`.clangd` 变化触发重启、`restartOnConfigChange=false` 不重启、同步抛错/异步拒绝不产生未处理异常 |
 | `test-clangd-restart-decision` | **21 pass** | 重启判定真值表、执行层留痕、有限重试、配置重启判定 |
 | `test-clangd-restart` | **29 pass** | 去抖 / 最小间隔 / 单飞 / 尾随补跑 |
 | `test-clangd-startup-restore` | **6 pass** | 启动恢复期间仅配置变化跳过重启 |
@@ -46,7 +46,7 @@
 |--------|------|--------|--------|
 | 命令 | 141 | 141 | 100% |
 | 视图 | 6 | 6 | 100% |
-| 设置项 | 98 | 98 | 100% |
+| 设置项 | 99 | 99 | 100% |
 | 快捷键 | 34 | 34 | 100% |
 | 语言/语法 | 6 | 6 | 100% |
 | DAP 能力 | 30 | 30 | 100% |
@@ -60,8 +60,8 @@
 |---|---|
 | 主题 | 0.10.1：clangd 外部改动诊断刷新（外部改写 / 窗口焦点兜底 / 配置变化重启） |
 | 代码 | 新增 `src/tools/clangdExternalRefresh.ts`（扩展名判定 / 刷新真值表 / 本地保存宽限 / 去抖合并）；修改 `src/extension.ts`（watcher 生命周期、`didSave` 刷新、焦点兜底、配置 watcher、构建期延迟、错误路径）、`src/tools/clangdRestart.ts`（配置重启判定）、`package.json` / NLS / i18n / 菜单 |
-| 新增断言 | `test-clangd-external-refresh` **54**（刷新真值表、去抖、保存宽限、焦点节流、watcher 注册/释放、配置重启、错误路径）；设置结构/契约 96→98；命令 140→141 |
-| 行为变化 | 新增 `codeblocks.clangd.refreshOnExternalChange` / `restartOnConfigChange`（默认均 `true`）与命令 `codeblocks.refreshClangdDiagnostics`；配置实际写入后重启 clangd（启动恢复期间跳过）；构建中刷新/重启只登记，结束补跑一次 |
+| 新增断言 | `test-clangd-external-refresh` **57**（刷新真值表、去抖、保存宽限、焦点节流、日志开关、watcher 注册/释放、配置重启、错误路径）；设置结构/契约 96→99；命令 140→141 |
+| 行为变化 | 新增 `codeblocks.clangd.refreshOnExternalChange` / `restartOnConfigChange`（默认均 `true`）、`codeblocks.clangd.logExternalRefresh`（默认 `false`，只控制焦点兜底日志）与命令 `codeblocks.refreshClangdDiagnostics`；配置实际写入后重启 clangd（启动恢复期间跳过）；构建中刷新/重启只登记，结束补跑一次 |
 | 文档 | 更新 settings / usage / README / settings 计数 / 覆盖矩阵 / 本报告；新增 `docs/release/0.10.1.md` 与发布页 |
 | 0.10.0 基线 | Agent 变更审计/撤销与更名内容见 [0.10.0 测试报告（归档）](./archive/test-report-0.10.0-archive.md) |
 

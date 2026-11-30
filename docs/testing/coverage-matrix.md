@@ -12,7 +12,7 @@
 |--------|------|--------|--------|--------|--------|--------|--------|--------|--------|
 | 命令 | 141 | 4 | 131 | 4 | 12 | 5 | 42 | 0 | 100% |
 | 视图 | 6 | 2 | 6 | 1 | 1 | 0 | 5 | 0 | 100% |
-| 设置 | 98 | 98 | 90 | 15 | 0 | 1 | 7 | 0 | 100% |
+| 设置 | 99 | 99 | 91 | 15 | 0 | 1 | 7 | 0 | 100% |
 | 快捷键 | 34 | 3 | 32 | 2 | 4 | 2 | 12 | 0 | 100% |
 | 语言/语法 | 6 | 0 | 6 | 3 | 2 | 1 | 3 | 0 | 100% |
 | DAP 能力 | 30 | 0 | 1 | 30 | 0 | 0 | 5 | 0 | 100% |
@@ -245,41 +245,42 @@
 | 61 | `codeblocks.clangd.restartOnActiveProjectSwitch` |  | ✔ | ✔ | · | · | · | · | ✅ |
 | 62 | `codeblocks.clangd.refreshOnExternalChange` |  | ✔ | ✔ | · | · | · | · | ✅ |
 | 63 | `codeblocks.clangd.restartOnConfigChange` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 64 | `codeblocks.clangd.forcedIncludes` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 65 | `codeblocks.clangd.suppressedWarnings` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 66 | `codeblocks.clangd.suppressHeaderDiagnostics` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 67 | `codeblocks.clangd.unusedIncludes` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 68 | `codeblocks.clangd.headerInsertion` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 69 | `codeblocks.clangd.indexBackground` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 70 | `codeblocks.clangd.indexStandardLibrary` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 71 | `codeblocks.clangd.clangTidy` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 72 | `codeblocks.clangd.completionAllScopes` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 73 | `codeblocks.clangd.inlayHints` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 74 | `codeblocks.clangd.documentationCommentFormat` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 75 | `codeblocks.clangd.excludeDirs` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 76 | `codeblocks.clangd.builtinHeaders` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 77 | `codeblocks.clangd.extraConfig` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 78 | `codeblocks.ui.language` |  | ✔ | ✔ | · | · | · | ✔ | ✅ |
-| 79 | `codeblocks.ui.projectToolbar` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 80 | `codeblocks.ui.symbolsView` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 81 | `codeblocks.ui.recentProjectsLimit` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 82 | `codeblocks.ui.findFileOpen` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 83 | `codeblocks.search.scope` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 84 | `codeblocks.search.keepHistory` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 85 | `codeblocks.editor.autoHeaderGuard` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 86 | `codeblocks.editor.headerGuardStyle` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 87 | `codeblocks.editor.tidyCommentWidth` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 88 | `codeblocks.editor.asmHashComment` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 89 | `codeblocks.astyleOptions` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 90 | `codeblocks.todo.keywords` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 91 | `codeblocks.tools` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 92 | `codeblocks.keybindings.cbStyle` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 93 | `codeblocks.keybindings.overrides` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 94 | `codeblocks.agent.enabled` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 95 | `codeblocks.agent.readOnly` |  | ✔ | ✔ | · | · | · | ✔ | ✅ |
-| 96 | `codeblocks.agent.allowScripts` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 97 | `codeblocks.agent.history.enabled` |  | ✔ | · | · | · | · | · | ✅ |
-| 98 | `codeblocks.agent.history.maxEntries` |  | ✔ | · | · | · | · | · | ✅ |
+| 64 | `codeblocks.clangd.logExternalRefresh` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 65 | `codeblocks.clangd.forcedIncludes` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 66 | `codeblocks.clangd.suppressedWarnings` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 67 | `codeblocks.clangd.suppressHeaderDiagnostics` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 68 | `codeblocks.clangd.unusedIncludes` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 69 | `codeblocks.clangd.headerInsertion` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 70 | `codeblocks.clangd.indexBackground` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 71 | `codeblocks.clangd.indexStandardLibrary` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 72 | `codeblocks.clangd.clangTidy` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 73 | `codeblocks.clangd.completionAllScopes` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 74 | `codeblocks.clangd.inlayHints` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 75 | `codeblocks.clangd.documentationCommentFormat` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 76 | `codeblocks.clangd.excludeDirs` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 77 | `codeblocks.clangd.builtinHeaders` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 78 | `codeblocks.clangd.extraConfig` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 79 | `codeblocks.ui.language` |  | ✔ | ✔ | · | · | · | ✔ | ✅ |
+| 80 | `codeblocks.ui.projectToolbar` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 81 | `codeblocks.ui.symbolsView` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 82 | `codeblocks.ui.recentProjectsLimit` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 83 | `codeblocks.ui.findFileOpen` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 84 | `codeblocks.search.scope` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 85 | `codeblocks.search.keepHistory` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 86 | `codeblocks.editor.autoHeaderGuard` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 87 | `codeblocks.editor.headerGuardStyle` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 88 | `codeblocks.editor.tidyCommentWidth` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 89 | `codeblocks.editor.asmHashComment` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 90 | `codeblocks.astyleOptions` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 91 | `codeblocks.todo.keywords` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 92 | `codeblocks.tools` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 93 | `codeblocks.keybindings.cbStyle` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 94 | `codeblocks.keybindings.overrides` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 95 | `codeblocks.agent.enabled` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 96 | `codeblocks.agent.readOnly` |  | ✔ | ✔ | · | · | · | ✔ | ✅ |
+| 97 | `codeblocks.agent.allowScripts` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 98 | `codeblocks.agent.history.enabled` |  | ✔ | · | · | · | · | · | ✅ |
+| 99 | `codeblocks.agent.history.maxEntries` |  | ✔ | · | · | · | · | · | ✅ |
 
 未覆盖 0 项
 

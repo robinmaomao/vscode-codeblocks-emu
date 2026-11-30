@@ -5344,6 +5344,15 @@ function clangdExternalRefreshEnabled(): boolean {
   return vscode.workspace.getConfiguration('codeblocks').get<boolean>('clangd.refreshOnExternalChange', true) !== false;
 }
 
+/** 焦点兜底日志开关（codeblocks.clangd.logExternalRefresh，默认关闭；只影响这条日志） */
+function clangdExternalRefreshLogEnabled(): boolean {
+  try {
+    return vscode.workspace.getConfiguration('codeblocks').get<boolean>('clangd.logExternalRefresh', false) === true;
+  } catch {
+    return false;
+  }
+}
+
 type ClangdReparseResult = 'sent' | 'not-running' | 'no-open-files' | 'failed';
 
 /** 外部改动刷新的错误留痕：扩展停用/输出通道销毁后不得再抛错（否则会变成未处理拒绝） */
@@ -5416,10 +5425,12 @@ function runClangdExternalRefresh(): void {
   if (result !== 'sent') return;
   const count = openCppDocuments().length;
   if (externalRefreshReason === 'focus') {
-    outputChannel.info(logT(
-      '[Code::Blocks] Window focused; asked clangd to re-analyze {0} open C/C++ file(s) (covers workspace-external files or missed watcher events)',
-      count,
-    ));
+    if (clangdExternalRefreshLogEnabled()) {
+      outputChannel.info(logT(
+        '[Code::Blocks] Window focused; asked clangd to re-analyze {0} open C/C++ file(s) (covers workspace-external files or missed watcher events)',
+        count,
+      ));
+    }
     return;
   }
   outputChannel.info(logT(

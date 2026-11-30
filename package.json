@@ -1302,6 +1302,11 @@
             "default": true,
             "description": "%configuration.codeblocks.clangd.restartOnConfigChange.description%"
           },
+          "codeblocks.clangd.logExternalRefresh": {
+            "type": "boolean",
+            "default": false,
+            "description": "%configuration.codeblocks.clangd.logExternalRefresh.description%"
+          },
           "codeblocks.clangd.forcedIncludes": {
             "type": "array",
             "items": {

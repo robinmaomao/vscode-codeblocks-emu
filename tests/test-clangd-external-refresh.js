@@ -270,10 +270,25 @@ function fakeTimers() {
     calls.length = 0;
     app.mock.emitWindowState(true);
     check('窗口获得焦点 → 兜底重解析已打开文件', await waitFor(() => calls.length === 1), calls);
+    const outputLines = () => app.mock.channels.flatMap((c) => c.lines || []);
+    check('logExternalRefresh 默认关闭 → 焦点刷新不打印日志',
+      !outputLines().some((l) => /Window focused|窗口获得焦点/.test(String(l))),
+      outputLines().filter((l) => /clangd|Window focused|窗口获得焦点/i.test(String(l))).slice(-5));
     calls.length = 0;
     app.mock.emitWindowState(true);
     await sleep(CLANGD_EXTERNAL_REFRESH_DEBOUNCE_MS + 400);
     check('焦点刷新最小间隔内不重复发送', calls.length === 0, calls);
+
+    // 6b) logExternalRefresh=true → 焦点刷新打印日志（等过 10s 节流）
+    app.setConfig('codeblocks.clangd.logExternalRefresh', true);
+    await sleep(CLANGD_FOCUS_REFRESH_MIN_INTERVAL_MS + 100);
+    calls.length = 0;
+    app.mock.emitWindowState(true);
+    check('logExternalRefresh=true → 焦点刷新仍发送 didSave', await waitFor(() => calls.length === 1), calls);
+    check('logExternalRefresh=true → 焦点刷新打印日志',
+      await waitFor(() => outputLines().some((l) => /Window focused|窗口获得焦点/.test(String(l)))),
+      outputLines().filter((l) => /clangd|Window focused|窗口获得焦点/i.test(String(l))).slice(-5));
+    app.setConfig('codeblocks.clangd.logExternalRefresh', false);
 
     // 7) 配置 watcher：工程 .clangd + 扩展生成的用户 config.yaml（RelativePattern）
     const configWatchers = () => app.mock.fileWatchers.filter((w) => {

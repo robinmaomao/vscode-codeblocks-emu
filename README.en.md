@@ -227,7 +227,7 @@ Project tree operations (multi-project drag ordering / per-file compile·link to
 | `codeblocks.clangd.queryDriver` | `false` | When enabled, warns in the Output channel if `clangd.arguments` lacks `--query-driver` (the `Configure clangd --query-driver` command writes it in one click) |
 | `codeblocks.clangd.extraConfig` | `""` | Free-form YAML injected as a **trailing** fragment in the same scope (can override any key written by the extension; the extension adds `If.PathMatch` automatically) |
 
-> The complete set of 98 settings (10 sections, bilingual descriptions) is in [Settings reference](./docs/guide/settings.en.md) (Chinese [settings.md](./docs/guide/settings.md)). There are also clangd commands: `Code::Blocks: Clean Stale clangd Config Fragments` (cleans stale fragments + orphan cache directories, with a preview before confirming), `Code::Blocks: Configure clangd --query-driver` (cross-compiler fidelity) and `Code::Blocks: Refresh clangd Diagnostics` (refresh open-file diagnostics after external changes, without restarting or re-indexing).
+> The complete set of 99 settings (10 sections, bilingual descriptions) is in [Settings reference](./docs/guide/settings.en.md) (Chinese [settings.md](./docs/guide/settings.md)). There are also clangd commands: `Code::Blocks: Clean Stale clangd Config Fragments` (cleans stale fragments + orphan cache directories, with a preview before confirming), `Code::Blocks: Configure clangd --query-driver` (cross-compiler fidelity) and `Code::Blocks: Refresh clangd Diagnostics` (refresh open-file diagnostics after external changes, without restarting or re-indexing).
 
 ## Architecture
 
