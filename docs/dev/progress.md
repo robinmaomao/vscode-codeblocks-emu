@@ -67,7 +67,7 @@ npm.cmd run compile
 npm.cmd run package
 
 # 安装（版本号以 package.json 为准）
-code --install-extension "originium-ide-0.10.0.vsix" --force
+code --install-extension "originium-ide-0.10.1.vsix" --force
 
 # 全量回归测试
 npm.cmd test
@@ -95,7 +95,7 @@ npm.cmd test
 ## 九、版本历史
 
 逐版本里程碑与发布说明见 [release/00-index.md](../release/00-index.md)，正式版汇总见 [CHANGELOG](../../CHANGELOG.md)。
-当前版本 **0.10.0**（更名 Originium IDE for Code::Blocks + Agent 变更审计与一键撤销）。
+当前版本 **0.10.1**（clangd 外部改动诊断刷新：外部改写刷新 / 焦点兜底 / 配置变化重启）。
 
 ## Agent 控制（0.9.0 起）
 

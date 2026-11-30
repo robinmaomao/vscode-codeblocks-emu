@@ -1,7 +1,7 @@
 # 遗留问题决策清单
 
 > 汇总历次核查报告的待确认项与处置结论；已实施项保留编号便于追溯。
-> 整理：2026-09-30（基线 0.8.119-dev）｜ 最近复核：2026-11-26（0.10.0，更名与 Agent 历史）。
+> 整理：2026-09-30（基线 0.8.119-dev）｜ 最近复核：2026-11-30（0.10.1，clangd 外部改动刷新）。
 > 状态约定：`☐ 待确认` ｜ `◐ 已确认待实施` ｜ `✔ 已实施` ｜ `✖ 不实施` ｜ `▣ 记录`（维持现状，无需动作）。
 > 功能级待办（A–E 组）见 [未实现功能待办](./backlog.md)；逐版本明细见 [release/](../release/)。
 
@@ -78,6 +78,7 @@
 | D-18 | 目标缺 `<Output>` 未拦截，链接命令畸形 | 非 `CommandsOnly` 目标必须有输出文件名，否则中文报错并跳过该目标 | ✔ 0.8.129-dev |
 | D-19 | 重复 `<ExtraCommands>` 时 pre/post 命令静默丢失 | `parseExtraCommands` 入口展开数组后逐个解析 | ✔ 0.8.129-dev |
 | D-20 | `compilerPrograms` 为全局且无 compiler-id 归属，交叉编译器会污染 `compiler="gcc"` 工程 | 设置改为按编译器 id 分组；解析/迁移/写入集中到 `src/compiler/compilerPrograms.ts` | ✔ 0.8.129-dev |
+| D-21 | 外部改写工作区文件后，已打开文件的 clangd 诊断不刷新 | 工作区 C/C++ watcher → 一次 `textDocument/didSave`（不重启、不重建索引）；`.clangd` / 用户 `config.yaml` 变化合并重启（`restartOnConfigChange`）；焦点 10s 兜底；构建中只登记；失败路径不抛未处理拒绝 | ✔ 0.10.1 |
 | C-01 | 适配器未消费 launch 的 `stopOnEntry`（无首停） | 入口临时断点：`main` → `WinMain` → `wWinMain`，兜底程序入口地址（可重定位镜像跳过）；命中映射 `stopped(reason=entry)` | ✔ 0.8.129-dev |
 
 ## 2. 决策记录

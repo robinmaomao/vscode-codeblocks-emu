@@ -91,6 +91,7 @@ import { collectOutputDirs, excludeGlobsFor, mergeExcludePatterns } from './buil
 import { detectClangd, queryCompilerSystemIncludes, queryCompilerTarget, resolveCompilerProgram, updateClangdUserConfig, clangdUserConfigPath, clearClangdDetectionCache, extraConfigWarnings, findStaleClangdFragments, listManagedFragments, cleanStaleClangdFragments, readClangdUserConfigText, preferClangdSource } from './tools/clangd';
 import { ClangdInactiveRegionsWatcher } from './tools/clangdInactiveRegions';
 import {
+  CLANGD_CLIENT_STATE_RUNNING,
   CLANGD_CLIENT_STATE_STOPPED,
   CLANGD_RESTART_MAX_RETRIES,
   CLANGD_RESTART_MIN_INTERVAL_MS,
@@ -98,8 +99,19 @@ import {
   createClangdRestartCoalescer,
   decideClangdRestart,
   nextClangdRestartRetry,
+  shouldRestartClangdForConfigChange,
   waitForClangdRestartable,
 } from './tools/clangdRestart';
+import {
+  CLANGD_FOCUS_REFRESH_MIN_INTERVAL_MS,
+  CPP_FILE_WATCH_GLOB,
+  RecentSaveTracker,
+  createExternalRefreshScheduler,
+  isCppSourceFile,
+  isRecentSelfClangdConfigWrite,
+  shouldRefreshClangdForExternalChange,
+  shouldRefreshClangdOnFocus,
+} from './tools/clangdExternalRefresh';
 import { SymbolIndex, registerFallbackIntelliSense } from './tools/codeCompletion';
 import { GdbDebugAdapter } from './debug/gdbDebugAdapter';
 import { debugStateChanged, getActiveAdapter, setDebugTraceEnabled, setDebugTraceSink } from './debug/debugRegistry';
@@ -316,6 +328,24 @@ let restartClangdReason: ClangdRestartReason | undefined;
 let clangdEnabledLast = true;
 /** 修复 clangd 扩展 inactiveRegions 装饰在客户端重启后不再显示的问题 */
 let inactiveRegionsWatcher: ClangdInactiveRegionsWatcher | undefined;
+/** 外部 C/C++ 文件改动 → clangd 重解析合并器（见 tools/clangdExternalRefresh.ts） */
+let clangdExternalRefresh: ReturnType<typeof createExternalRefreshScheduler> | undefined;
+/** 工作区 C/C++ 文件 watcher（按「clangd 扩展已安装 + clangd.enabled + 自动刷新开关」动态创建/销毁） */
+let cppFileWatcher: vscode.FileSystemWatcher | undefined;
+/** clangd 配置文件 watcher（工程 `.clangd` + 用户级 `config.yaml`；配置变化需要重启 clangd） */
+let clangdConfigWatchers: vscode.FileSystemWatcher[] = [];
+/** 本地保存时间窗：watcher 事件来自 VS Code 自身保存时跳过（clangd 已收到 didSave） */
+const recentLocalSaves = new RecentSaveTracker();
+/** 构建期间到达的外部改动刷新请求（构建结束由 flushPendingClangdRestart 补执行） */
+let pendingClangdExternalRefresh = false;
+/** 最近一次触发刷新的外部改动文件（仅用于留痕） */
+let lastExternalChangePath = '';
+/** 本次外部刷新由文件 watcher 还是窗口焦点兜底触发（决定留痕文案） */
+let externalRefreshReason: 'file' | 'focus' = 'file';
+/** 窗口焦点兜底刷新上次执行时间（10s 节流，避免每次 Alt-Tab 都重解析） */
+let lastFocusClangdRefreshAt = 0;
+/** 扩展自身写 config.yaml 的时间：配置 watcher 据此跳过自己写入产生的事件 */
+let lastSelfClangdConfigWriteAt = 0;
 
 /** clangd 扩展 ID（检测“是否接管 Problems 诊断”与扩展安装状态变化） */
 const CLANGD_EXTENSION_ID = 'llvm-vs-code-extensions.vscode-clangd';
@@ -1011,6 +1041,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const now = !!vscode.extensions.getExtension(CLANGD_EXTENSION_ID);
     if (now === clangdExtensionPresent) return;
     clangdExtensionPresent = now;
+    reconcileClangdFileWatchers();
     clearClangdDetectionCache();
     outputChannel.info(now
       ? logT('[Code::Blocks] clangd extension installed/enabled; re-detecting and regenerating the compile database')
@@ -1029,6 +1060,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (!CLANGD_GENERATED_KEYS.some((k) => e.affectsConfiguration(k))) return;
     outputChannel.info(logT('[Code::Blocks] codeblocks.clangd settings changed; regenerating the clangd user config from the new settings'));
     void generateClangdForWorkspace();
+  }));
+  // 外部改动刷新 / 配置变化重启的开关变化：动态创建或销毁对应 watcher（未启用时不留常驻递归 watcher）
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => {
+    if (!e.affectsConfiguration('codeblocks.clangd.enabled')
+      && !e.affectsConfiguration('codeblocks.clangd.refreshOnExternalChange')
+      && !e.affectsConfiguration('codeblocks.clangd.restartOnConfigChange')) {
+      return;
+    }
+    reconcileClangdFileWatchers();
   }));
   // G1：编译器相关设置变化（compilerId / masterPath / compilerPrograms）——编译数据库里的编译命令、
   // --target / -isystem 全部按当前编译器推导，换编译器必须重新生成，否则 clangd 仍按旧编译器分析。
@@ -1532,6 +1572,29 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
       outputChannel.info(logT('[Code::Blocks] clangd restart requested manually'));
       vscode.window.setStatusBarMessage(i18n.t('clangd language server restarted'), 3000);
+    }),
+  );
+
+  // 轻量刷新 clangd 诊断（不重启）：外部改动漏事件（被 files.watcherExclude 排除/网络盘等）时手动触发。
+  // 发送一次 didSave 让 clangd 重解析所有打开文件；与「Restart clangd Language Server」相比不重建索引。
+  context.subscriptions.push(
+    vscode.commands.registerCommand('codeblocks.refreshClangdDiagnostics', () => {
+      const result = sendClangdReparse();
+      if (result === 'not-running') {
+        vscode.window.showWarningMessage(i18n.t('clangd is not running; open a C/C++ file or run "Restart clangd Language Server" first'));
+        return;
+      }
+      if (result === 'no-open-files') {
+        vscode.window.showInformationMessage(i18n.t('Open a C/C++ file first; clangd only re-analyzes open files'));
+        return;
+      }
+      if (result === 'failed') {
+        vscode.window.showWarningMessage(i18n.t('Could not ask clangd to re-analyze the open files'));
+        return;
+      }
+      const count = openCppDocuments().length;
+      outputChannel.info(logT('[Code::Blocks] clangd re-analysis requested manually for {0} open C/C++ file(s)', count));
+      vscode.window.setStatusBarMessage(i18n.t('clangd is re-analyzing {0} open C/C++ file(s)', count), 3000);
     }),
   );
 
@@ -2893,6 +2956,28 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
   );
 
+  // clangd 外部改动刷新：vscode-clangd 0.6.0 不监听工作区源文件，clangd 收到 didChangeWatchedFiles
+  // 也不会重跑已打开文件的诊断。这里监听 C/C++ 文件的 create/change/delete，去抖后向 clangd 发送
+  // 一次 textDocument/didSave，让它按最新磁盘头文件重解析所有打开文件（不写盘、不重启）。
+  clangdExternalRefresh = createExternalRefreshScheduler(runClangdExternalRefresh);
+  context.subscriptions.push({
+    dispose: () => {
+      clangdExternalRefresh?.cancel();
+      clangdExternalRefresh = undefined;
+      pendingClangdExternalRefresh = false;
+      recentLocalSaves.clear();
+    },
+  });
+  context.subscriptions.push(
+    // 本地保存由 clangd 自己的 didSave 处理：记录时间窗，watcher 事件据此跳过重复刷新
+    vscode.workspace.onWillSaveTextDocument((e) => recentLocalSaves.markSaved(normPath(e.document.uri.fsPath))),
+    vscode.workspace.onDidSaveTextDocument((d) => recentLocalSaves.markSaved(normPath(d.uri.fsPath))),
+  );
+  // watcher 按 clangd 扩展安装状态 / clangd.enabled / 自动刷新开关动态创建或销毁，
+  // 未使用 clangd 的工作区不额外常驻递归 watcher。
+  reconcileClangdFileWatchers();
+  context.subscriptions.push({ dispose: () => disposeClangdFileWatchers() });
+
   // 监听 .cbp 文件的新增/删除/修改：**增量登记**，不再触发全工作区 ripgrep 扫描
   // （历史上此处每次事件都会 findFiles 全工作区；父目录多工程场景下一次事件即 2 个 rg 进程）
   const cbpWatcher = vscode.workspace.createFileSystemWatcher('**/*.cbp');
@@ -2926,6 +3011,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       if (!state.focused) return;
       checkExternallyModifiedProjects();
       checkExternallyModifiedWorkspace();
+      // 兜底：工作区外 SDK 头/网络盘/被 watcherExclude 的目录等 watcher 覆盖不到的外部改动
+      requestClangdRefreshOnFocus();
     }),
   );
 
@@ -5247,6 +5334,242 @@ function clangdExtensionActive(): boolean {
   }
 }
 
+/** 当前打开的 C/C++ 文档（clangd 只重解析已打开文件） */
+function openCppDocuments(): vscode.TextDocument[] {
+  return vscode.workspace.textDocuments.filter((d) => !d.isClosed && isCppSourceFile(d.uri.fsPath));
+}
+
+/** 自动刷新开关（codeblocks.clangd.refreshOnExternalChange，默认开启） */
+function clangdExternalRefreshEnabled(): boolean {
+  return vscode.workspace.getConfiguration('codeblocks').get<boolean>('clangd.refreshOnExternalChange', true) !== false;
+}
+
+type ClangdReparseResult = 'sent' | 'not-running' | 'no-open-files' | 'failed';
+
+/** 外部改动刷新的错误留痕：扩展停用/输出通道销毁后不得再抛错（否则会变成未处理拒绝） */
+function logClangdRefreshError(err: unknown): void {
+  try {
+    outputChannel?.debug(logT('[Code::Blocks] Could not ask clangd to re-analyze the open files: {0}', (err as Error)?.message ?? String(err)));
+  } catch {
+    /* 扩展停用后输出通道已销毁：此时无处可写，忽略 */
+  }
+}
+
+/**
+ * 让 clangd 重解析已打开文件：发送一次 `textDocument/didSave`。
+ *
+ * clangd 的 `onDocumentDidSave` 会 `reparseOpenFilesIfNeeded(全部打开文件)`——使用编辑器草稿内容并
+ * 重新读磁盘头文件，因此不写盘、不弄脏缓冲区、不重启语言服务器、不触发整库重建索引。
+ * 这是 clangd 上游唯一无需重启的「外部改动后刷新诊断」入口（`workspace/didChangeWatchedFiles`
+ * 不会重跑已打开文件的诊断，见 tools/clangdExternalRefresh.ts 顶部说明）。
+ */
+function sendClangdReparse(): ClangdReparseResult {
+  const client = getClangdLanguageClient();
+  if (!client || clangdClientStateOf(client) !== CLANGD_CLIENT_STATE_RUNNING) return 'not-running';
+  const send = client.sendNotification;
+  if (typeof send !== 'function') return 'not-running';
+  const docs = openCppDocuments();
+  if (!docs.length) return 'no-open-files';
+  // 一个通知足够：clangd 收到任一打开文件的 didSave 后会重解析其全部打开文件
+  const uri = docs[0].uri.toString();
+  try {
+    void Promise.resolve(send.call(client, 'textDocument/didSave', { textDocument: { uri } })).catch(logClangdRefreshError);
+  } catch (err) {
+    logClangdRefreshError(err);
+    return 'failed';
+  }
+  return 'sent';
+}
+
+/**
+ * 请求一次外部刷新（文件 watcher / 窗口焦点兜底共用）。
+ * 构建中只登记，构建结束由 flushPendingClangdRestart 补执行。
+ */
+function requestClangdExternalRefresh(file: string, reason: 'file' | 'focus'): void {
+  if (!clangdExternalRefreshEnabled()) return;
+  if (vscode.workspace.getConfiguration('codeblocks').get<boolean>('clangd.enabled', true) === false) return;
+  const client = getClangdLanguageClient();
+  if (!client || clangdClientStateOf(client) !== CLANGD_CLIENT_STATE_RUNNING) return;
+  if (!openCppDocuments().length) return;
+  lastExternalChangePath = file;
+  externalRefreshReason = reason;
+  if (buildInProgress) {
+    if (!pendingClangdExternalRefresh) {
+      outputChannel.info(logT('[Code::Blocks] Build in progress; deferring the clangd re-analysis until it finishes'));
+    }
+    pendingClangdExternalRefresh = true;
+    return;
+  }
+  clangdExternalRefresh?.request();
+}
+
+/** 合并器执行体：构建中被推迟的请求由 flushPendingClangdRestart 补跑 */
+function runClangdExternalRefresh(): void {
+  // 去抖窗口内设置/工程状态可能已变化：执行前再确认一次
+  if (!clangdExternalRefreshEnabled()) return;
+  if (vscode.workspace.getConfiguration('codeblocks').get<boolean>('clangd.enabled', true) === false) return;
+  if (buildInProgress) {
+    pendingClangdExternalRefresh = true;
+    return;
+  }
+  const result = sendClangdReparse();
+  if (result !== 'sent') return;
+  const count = openCppDocuments().length;
+  if (externalRefreshReason === 'focus') {
+    outputChannel.info(logT(
+      '[Code::Blocks] Window focused; asked clangd to re-analyze {0} open C/C++ file(s) (covers workspace-external files or missed watcher events)',
+      count,
+    ));
+    return;
+  }
+  outputChannel.info(logT(
+    '[Code::Blocks] External change detected in {0}; asked clangd to re-analyze {1} open C/C++ file(s)',
+    lastExternalChangePath, count,
+  ));
+}
+
+/**
+ * 窗口获得焦点时的兜底刷新：覆盖工作区外 SDK 头、网络盘、被 files.watcherExclude 排除的目录，
+ * 以及 watcher 漏掉的原子保存等事件。10s 节流；无变化时 clangd 复用 preamble/AST，成本主要是 stat。
+ */
+function requestClangdRefreshOnFocus(): void {
+  if (!clangdExternalRefreshEnabled()) return;
+  if (vscode.workspace.getConfiguration('codeblocks').get<boolean>('clangd.enabled', true) === false) return;
+  const now = Date.now();
+  if (!shouldRefreshClangdOnFocus(now, lastFocusClangdRefreshAt, CLANGD_FOCUS_REFRESH_MIN_INTERVAL_MS)) return;
+  const client = getClangdLanguageClient();
+  if (!client || clangdClientStateOf(client) !== CLANGD_CLIENT_STATE_RUNNING) return;
+  if (!openCppDocuments().length) return;
+  lastFocusClangdRefreshAt = now;
+  requestClangdExternalRefresh('', 'focus');
+}
+
+/**
+ * 工作区 C/C++ 文件 watcher 回调：把外部改动转成一次 clangd 重解析。
+ *
+ * - 非打开文件：外部改写/生成/删除 → 刷新；
+ * - 已打开文件：本地保存已由 clangd 自己的 didSave 处理（RecentSaveTracker 宽限窗口）→ 跳过；
+ *   其它来源（外部编辑器、git、脚本、VS Code 自动重载）→ 刷新。
+ */
+function handleWorkspaceCppFileEvent(uri: vscode.Uri): void {
+  if (!isCppSourceFile(uri.fsPath) || !clangdExternalRefreshEnabled()) return;
+  if (vscode.workspace.getConfiguration('codeblocks').get<boolean>('clangd.enabled', true) === false) return;
+  const client = getClangdLanguageClient();
+  if (!client || clangdClientStateOf(client) !== CLANGD_CLIENT_STATE_RUNNING) return;
+  const docs = openCppDocuments();
+  if (!docs.length) return;
+  const key = normPath(uri.fsPath);
+  const fileIsOpen = vscode.workspace.textDocuments.some((d) => normPath(d.uri.fsPath) === key);
+  if (!shouldRefreshClangdForExternalChange({
+    enabled: true,
+    clangdRunning: true,
+    openCppFileCount: docs.length,
+    fileIsOpen,
+    savedLocallyRecently: recentLocalSaves.wasSavedRecently(key),
+  })) return;
+  requestClangdExternalRefresh(uri.fsPath, 'file');
+}
+
+/** 配置变化是否值得重启 clangd（设置开关 + clangd 集成启用 + 扩展已安装） */
+function clangdConfigRestartEnabled(): boolean {
+  if (!clangdExtensionPresent) return false;
+  try {
+    const cfg = vscode.workspace.getConfiguration('codeblocks');
+    return cfg.get<boolean>('clangd.enabled', true) !== false
+      && cfg.get<boolean>('clangd.restartOnConfigChange', true) !== false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 工程 `.clangd` / 用户级 `config.yaml` 外部变化：重启 clangd 才能让已打开文件应用新配置。
+ *
+ * clangd 不监听配置文件；`didSave` 在内容/头文件未变时不会重新发布诊断（实测：写 `.clangd`
+ * 抑制 `-Wunused-function` 后 didSave 无新诊断，必须发生一次内容变更或重启）。
+ * 扩展自身写 config.yaml 的事件由 lastSelfClangdConfigWriteAt 宽限窗口排除（那条路径已在
+ * 生成逻辑里按需重启，避免启动恢复期间重复触发连接竞态）。
+ */
+function handleClangdConfigFileEvent(): void {
+  if (!clangdConfigRestartEnabled()) return;
+  if (isRecentSelfClangdConfigWrite(Date.now(), lastSelfClangdConfigWriteAt)) return;
+  const client = getClangdLanguageClient();
+  if (!client || clangdClientStateOf(client) !== CLANGD_CLIENT_STATE_RUNNING) return;
+  if (!openCppDocuments().length) return;
+  outputChannel.info(logT('[Code::Blocks] clangd configuration changed on disk; restarting clangd to apply it'));
+  scheduleClangdRestart();
+}
+
+function createClangdConfigWatcher(pattern: string | vscode.RelativePattern): void {
+  try {
+    const watcher = vscode.workspace.createFileSystemWatcher(pattern);
+    const onEvent = (): void => handleClangdConfigFileEvent();
+    watcher.onDidCreate(onEvent);
+    watcher.onDidChange(onEvent);
+    watcher.onDidDelete(onEvent);
+    clangdConfigWatchers.push(watcher);
+  } catch (err) {
+    outputChannel.warn(logT('[Code::Blocks] Failed to watch the clangd configuration file: {0}', (err as Error)?.message ?? String(err)));
+  }
+}
+
+function disposeCppFileWatcher(): void {
+  cppFileWatcher?.dispose();
+  cppFileWatcher = undefined;
+}
+
+function disposeClangdFileWatchers(): void {
+  disposeCppFileWatcher();
+  for (const watcher of clangdConfigWatchers) watcher.dispose();
+  clangdConfigWatchers = [];
+}
+
+/**
+ * 按当前设置/扩展安装状态创建或销毁 clangd 相关 watcher：
+ *  - C/C++ 文件 watcher 仅用于外部改动后重解析（refreshOnExternalChange）；
+ *  - 配置 watcher 仅用于配置变化后重启（restartOnConfigChange）。
+ * 未安装 clangd 扩展时两者都不创建，避免无意义的递归 watcher。
+ */
+function reconcileClangdFileWatchers(): void {
+  const cfgEnabled = (() => {
+    try {
+      return vscode.workspace.getConfiguration('codeblocks').get<boolean>('clangd.enabled', true) !== false;
+    } catch {
+      return false;
+    }
+  })();
+  if (clangdExtensionPresent && cfgEnabled && clangdExternalRefreshEnabled()) {
+    if (!cppFileWatcher) {
+      try {
+        const watcher = vscode.workspace.createFileSystemWatcher(CPP_FILE_WATCH_GLOB);
+        const onEvent = (uri: vscode.Uri): void => handleWorkspaceCppFileEvent(uri);
+        watcher.onDidCreate(onEvent);
+        watcher.onDidChange(onEvent);
+        watcher.onDidDelete(onEvent);
+        cppFileWatcher = watcher;
+      } catch (err) {
+        outputChannel.warn(logT('[Code::Blocks] Failed to watch workspace C/C++ files: {0}', (err as Error)?.message ?? String(err)));
+      }
+    }
+  } else {
+    disposeCppFileWatcher();
+  }
+  if (clangdConfigRestartEnabled()) {
+    if (!clangdConfigWatchers.length) {
+      createClangdConfigWatcher('**/.clangd');
+      try {
+        const cfgPath = clangdUserConfigPath();
+        createClangdConfigWatcher(new vscode.RelativePattern(vscode.Uri.file(path.dirname(cfgPath)), path.basename(cfgPath)));
+      } catch {
+        /* 配置路径不可解析时仍保留工程 .clangd 监听 */
+      }
+    }
+  } else {
+    for (const watcher of clangdConfigWatchers) watcher.dispose();
+    clangdConfigWatchers = [];
+  }
+}
+
 /**
  * 重启 clangd（最佳努力；clangd 扩展未安装时静默忽略）；返回是否已成功发出重启命令。
  *
@@ -5301,6 +5624,8 @@ interface ClangdLanguageClientLike {
   state?: number;
   /** 串行 stop() → start()；比 clangd 扩展的 restart 命令安全（后者 dispose 后立即 create） */
   restart?: () => Promise<void>;
+  /** 原始 LSP 通知（用于 textDocument/didSave 触发 clangd 重解析已打开文件） */
+  sendNotification?: (method: string, params: unknown) => Promise<void>;
 }
 
 /** 读取 clangd 扩展导出的 LanguageClient（旧版本无 getApi 时返回 undefined） */
@@ -5411,6 +5736,10 @@ function scheduleClangdRestart(): void {
 /** 构建结束：补执行构建期间被推迟的 clangd 重启（无待处理项时零操作） */
 function flushPendingClangdRestart(): void {
   if (buildInProgress) return;
+  if (pendingClangdExternalRefresh) {
+    pendingClangdExternalRefresh = false;
+    clangdExternalRefresh?.request();
+  }
   const restart = pendingClangdRestart;
   const regen = pendingClangdGeneration;
   const regenInteractive = pendingClangdGenerationInteractive;
@@ -6014,6 +6343,8 @@ async function generateClangdForWorkspaceInternal(interactive: boolean): Promise
       const suppressedWarnings = readStringArraySetting(cfg, 'clangd.suppressedWarnings', SUPPRESSED_WARNINGS_DEFAULT);
       // 片段内其余键：默认值与历史硬编码值一致（产物不变）；'omit'/'default' ⇒ 该键不写，交给 clangd 默认值或用户自有配置
       const extraConfig = cfg.get<string>('clangd.extraConfig', '');
+      // 配置 watcher 会监听用户级 config.yaml：先记下“自己正在写”的时间，避免把本次写入当成外部编辑
+      lastSelfClangdConfigWriteAt = Date.now();
       const { written, removed } = updateClangdUserConfig([{
         dir: scope,
         databaseDir: cacheDir,
@@ -6034,6 +6365,7 @@ async function generateClangdForWorkspaceInternal(interactive: boolean): Promise
         excludeDirs: readStringArraySetting(cfg, 'clangd.excludeDirs', []),
         extraConfig,
       }]);
+      if (written) lastSelfClangdConfigWriteAt = Date.now();
       if (removed.length) {
         outputChannel.info(logT('[Code::Blocks] Cleaned {0} stale clangd config fragment(s) (the scope directory / compile database no longer exists)', removed.length));
         for (const r of removed.slice(0, 5)) {
@@ -6073,17 +6405,20 @@ async function generateClangdForWorkspaceInternal(interactive: boolean): Promise
       }
     }
 
-    // 编译数据库实际变化 → 重启 clangd，让已打开文件按新编译命令重新分析：
+    // 编译数据库/配置实际变化 → 重启 clangd，让已打开文件按新编译命令/配置重新分析：
     //  - 'open'（打开工程）：必须重启（不受开关限制）——打开动作本身就是"让它开始按本工程分析"；
     //    否则上次会话遗留的 clangd 进程仍按旧配置（或"没有编译数据库"）继续工作，看起来就是"没触发分析"
     //  - 'compiler'（编译器设置变化）：必须重启（不重启等于设置没生效）
     //  - 'project'（切换活动工程）：尊重 clangd.restartOnActiveProjectSwitch（重启会触发重新索引，允许关闭）
+    //  - 仅配置变化（设置变更 / 配置片段重写）：clangd 不监听 config.yaml，且 didSave 在内容未变时
+    //    不会重新发布诊断（实测），因此需要重启；由 clangd.restartOnConfigChange（默认开）控制
     // 门槛：clangd 扩展已激活（服务器在跑，重启才有意义）或存在已打开 C/C++ 文件（重启只为刷新它们）
     //
     // 启动恢复期间「仅配置变化」跳过重启：此刻 clangd 进程刚随窗口重载启动（正在 initialize），
     // 调用 clangd.restart 会与其自身初始化竞态（command 'clangd.applyFix' already exists →
-    // “couldn't create connection to server”弹窗）；而配置变化 clangd 会即时生效。
-    // 判定真值表见 tools/clangdRestart.ts（decideClangdRestart，有单测覆盖）。
+    // “couldn't create connection to server”弹窗）；配置会在下次编辑/保存或手动重启后生效。
+    // 判定真值表见 tools/clangdRestart.ts（decideClangdRestart / shouldRestartClangdForConfigChange，有单测覆盖）。
+    const hasConsumer = clangdExtensionActive() || hasOpenSourceFile();
     const restartAction = decideClangdRestart({
       reason: restartReason,
       databaseUnchanged: skipped,
@@ -6092,7 +6427,14 @@ async function generateClangdForWorkspaceInternal(interactive: boolean): Promise
       restartAllowed: restartReason === 'compiler'
         || restartReason === 'open'
         || cfg.get<boolean>('clangd.restartOnActiveProjectSwitch', true),
-      hasConsumer: clangdExtensionActive() || hasOpenSourceFile(),
+      hasConsumer,
+    });
+    const configRestart = shouldRestartClangdForConfigChange({
+      configWritten,
+      restartOnConfigChange: cfg.get<boolean>('clangd.restartOnConfigChange', true) !== false,
+      fromSessionRestore,
+      hasConsumer,
+      generationReason: restartReason,
     });
     if (restartAction === 'restart') {
       outputChannel.info(restartReason === 'compiler'
@@ -6102,7 +6444,10 @@ async function generateClangdForWorkspaceInternal(interactive: boolean): Promise
           : logT('[Code::Blocks] Active project switched; restarting clangd to refresh the open files'));
       scheduleClangdRestart();
     } else if (restartAction === 'skip-config-only') {
-      outputChannel.info(logT('[Code::Blocks] clangd restart skipped: only the configuration changed during the startup restore (clangd applies config changes immediately)'));
+      outputChannel.info(logT('[Code::Blocks] clangd restart skipped: only the configuration changed during the startup restore (it takes effect on the next edit/save; restart clangd manually if needed)'));
+    } else if (configRestart) {
+      outputChannel.info(logT('[Code::Blocks] clangd user config updated; restarting clangd so open files pick it up'));
+      scheduleClangdRestart();
     }
   } catch (err) {
     vscode.window.showErrorMessage(i18n.t('Failed to generate compile_commands.json: {0}', (err as Error).message));
@@ -10296,6 +10641,13 @@ export function deactivate(): void {
   // 避免扩展宿主退出后遗留孤儿编译进程/未受控的半成品产物。无构建时为空操作。
   currentBuildCancel?.cancel();
   clangdRestart.cancel();
+  clangdExternalRefresh?.cancel();
+  clangdExternalRefresh = undefined;
+  pendingClangdExternalRefresh = false;
+  recentLocalSaves.clear();
+  lastFocusClangdRefreshAt = 0;
+  lastSelfClangdConfigWriteAt = 0;
+  disposeClangdFileWatchers();
   inactiveRegionsWatcher?.dispose();
   inactiveRegionsWatcher = undefined;
   projectSearch?.dispose();

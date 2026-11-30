@@ -1,7 +1,7 @@
 # Originium IDE for Code::Blocks — Usage Guide
 
 > Language: **English** ｜ [中文](./usage.md)
-> Version: 0.10.0 ｜ Native port of Code::Blocks core features to VS Code, driving GCC / GDB directly, **without** `tasks.json` / `launch.json`.
+> Version: 0.10.1 ｜ Native port of Code::Blocks core features to VS Code, driving GCC / GDB directly, **without** `tasks.json` / `launch.json`.
 
 ---
 
@@ -50,7 +50,7 @@ Originium IDE for Code::Blocks is a "mini IDE kernel": it parses `.cbp` / `.work
 ### 2.1 Install from VSIX
 
 ```powershell
-code --install-extension originium-ide-0.10.0.vsix --force
+code --install-extension originium-ide-0.10.1.vsix --force
 ```
 
 ### 2.2 Build from source
@@ -58,7 +58,7 @@ code --install-extension originium-ide-0.10.0.vsix --force
 ```powershell
 npm install
 npm run package
-code --install-extension originium-ide-0.10.0.vsix --force
+code --install-extension originium-ide-0.10.1.vsix --force
 ```
 
 > `npm run package` = `vsce package` (before packaging, the `vscode:prepublish` hook runs `tsc` compilation (`dist/`, for local testing) + the **esbuild single-file bundle** (`bundle/extension.js`, the release entry));
@@ -412,9 +412,10 @@ When a project is opened, the extension generates the clangd assets **outside th
 2. **User-level clangd configuration `config.yaml`** — uses `If.PathMatch` to scope the compilation database per project tree to the cache directory above (`%LocalAppData%\clangd\config.yaml` on Windows), without affecting the user's other content.
 
 - Command: `Code::Blocks: Generate compile_commands.json (IntelliSense)` (regenerate manually and detect clangd)
-- Regenerated automatically when a project is opened and when the active project switches; **changing a `codeblocks.clangd.*` setting that affects the generated artifacts also triggers one regeneration** (~150ms debounce with coalescing; clangd reloads `config.yaml` itself, so no restart or window reload is needed), and both generation and skips are recorded in the Output channel. Settings that only affect display/hints (`buildLogDiagnostics`, `restartOnActiveProjectSwitch`) do not change the artifacts and therefore **do not** trigger a rebuild (avoiding a full command collection on every settings edit for large projects); the `Generate compile_commands.json` command and manual re-detection also clear the clangd detection cache, so a freshly installed/downloaded clangd is picked up immediately. Nothing is generated when no project is open (the scope is unknown); the next project open generates with the new settings.
+- Regenerated automatically when a project is opened and when the active project switches; **changing a `codeblocks.clangd.*` setting that affects the generated artifacts also triggers one regeneration** (~150ms debounce with coalescing; once the config is actually written clangd is restarted so open files apply it immediately — clangd does not watch its config files and a `didSave` with unchanged content does not refresh diagnostics; the restart is skipped during the startup restore), and both generation and skips are recorded in the Output channel. Settings that only affect display/hints (`buildLogDiagnostics`, `restartOnActiveProjectSwitch`) do not change the artifacts and therefore **do not** trigger a rebuild (avoiding a full command collection on every settings edit for large projects); the `Generate compile_commands.json` command and manual re-detection also clear the clangd detection cache, so a freshly installed/downloaded clangd is picked up immediately. Nothing is generated when no project is open (the scope is unknown); the next project open generates with the new settings.
 - **Compiler changes take effect immediately as well**: the compile commands in the compilation database, `--target` and system-header `-isystem` are all derived from the current compiler, so changing `codeblocks.compilerId` / `codeblocks.masterPath` / `codeblocks.compilerPrograms` **regenerates with the new compiler** and, once the compilation database actually changes, **restarts clangd** (otherwise open files keep reporting errors/completing against the old compile commands), and the bottom status bar `Compiler:` refreshes accordingly. No opt-out is offered for compiler changes (not restarting means the setting did not take effect); the restart on active project switch can be disabled with `codeblocks.clangd.restartOnActiveProjectSwitch`.
 - **inactive-region decorations recover automatically**: after an in-place language-client restart (`LanguageClient.restart()`, which this extension has used since 0.8.144 to avoid duplicate `clangd.applyFix` registration), the clangd extension disposes its old decoration type without clearing the field, so it is never rebuilt — macro-disabled (`#ifdef`) code stops dimming until you close/reopen the file or reload the window. This extension watches the clangd client state: it drops the stale decorations on the stop/start transition and, once Running, rebuilds the decoration type and reapplies the regions it already received, so no manual reopen is needed.
+- **Diagnostics refresh automatically after external changes**: when a workspace C/C++ source/header is changed outside the editor (another editor, a script, git, or an open file auto-reloaded after an external change), the extension debounces the events and sends one `textDocument/didSave` to clangd, which re-analyzes all open files and reads the latest header contents — no file writes, no buffer changes, no language-server restart and no re-indexing; local editor saves are not re-triggered. clangd itself only re-analyzes open files on save/compile-command changes; `workspace/didChangeWatchedFiles` does not refresh diagnostics (upstream behavior). Switch: `codeblocks.clangd.refreshOnExternalChange` (on by default). If events are missed (paths excluded by `files.watcherExclude`, network drives), run `Code::Blocks: Refresh clangd Diagnostics` manually (lighter than `Restart clangd Language Server`). When the window regains focus the extension also refreshes once as a fallback (throttled to 10s, covering workspace-external SDK headers, network drives and watcher-excluded directories), and editing the project `.clangd` or the user `config.yaml` outside the extension restarts clangd so open files apply the new configuration (`codeblocks.clangd.restartOnConfigChange`, on by default; skipped during the startup restore; a `.clangd` **outside** the workspace is not watched — restart manually after editing it). Note: only diagnostics of open files are refreshed; clangd's background index does not rescan external changes, so navigation/symbols may stay stale until clangd is restarted.
 - **Tolerant setting values**: `suppressedWarnings` / `forcedIncludes` / `excludeDirs` are all string arrays. If you edit `settings.json` by hand and accidentally write a string (e.g. `"codeblocks.clangd.suppressedWarnings": "-Wunused-function, -Wempty-body"`), the extension **splits it by comma/semicolon/whitespace** before use; any other type **falls back to the setting default** and prints an `invalid value type` hint in the Output channel (otherwise "configured in settings but not written to `config.yaml`" is hard to diagnose). Array values are also trimmed, cleared of empty entries and de-duplicated.
 - **Automatic cleanup of stale leftovers**: the extension only rewrites fragments for "the scope opened this time", so after a project is deleted/moved the old fragments remain forever (and clangd parses them every time). Each configuration generation therefore **also cleans up dead fragments** (those whose scope directory or compilation database directory no longer exists) and prints the count to the Output channel; you can also use the `Code::Blocks: Clean Stale clangd Config Fragments` command to preview + clean manually (it also cleans orphan `compile_commands.json` directories in the extension cache directory that no longer have a matching fragment, which can be rebuilt). **Safety boundary**: only fragments marked by the extension itself (`# >>> codeblocks-vscode <hash> begin`…`end`) are touched and user-owned content is never modified; network drives / unmounted drive letters (such as an unmapped `Z:` or a USB stick) and `\\server\share` paths are always skipped, so nothing is deleted by mistake.
 
@@ -467,6 +468,7 @@ By default the extension uses "`--target` + hand-written `-isystem`/`-include`" 
 - Every **project open** (including opening a detected project from the status bar "Code::Blocks projects" entry) regenerates the compile database and the user-level config. Whenever the database or the config actually changes, the extension restarts clangd so an already running language server picks up the new configuration (not gated by `codeblocks.clangd.restartOnActiveProjectSwitch`).
 - The Output channel prints the reason, for example "Project opened; restarting clangd to apply the new compile database / config", so you can confirm the restart was triggered.
 - To trigger it manually: command `Code::Blocks: Restart clangd Language Server` (menu `Code::Blocks → Settings → clangd / IntelliSense → Restart clangd Language Server`).
+- To refresh **open files** only, without restarting or re-indexing: command `Code::Blocks: Refresh clangd Diagnostics` (same menu).
 
 
 **Fallback when clangd is not installed (lightweight symbol completion):**
@@ -960,7 +962,7 @@ A: The target type was set to a Windows GUI application by mistake. Change it to
 A: Run `Code::Blocks: Detect Compilers` to detect again; toolchains with the same name are distinguished by install directory `masterPath` and version number.
 
 **Q: clangd reports `typedef redefinition with different types` (`redefinition_different_typedef`)?**
-A: This is a cross-boundary conflict between embedded SDK headers (such as `typedef.h`) and toolchain system headers (such as `_stdint.h`) over types like `__int32_t` — GCC compiles it but clangd/clang reports it. Since 0.8.98-dev this diagnostic is **suppressed by default** (written to the clangd user configuration `Diagnostics.Suppress`). To show it again, remove `redefinition_different_typedef` from the `codeblocks.clangd.suppressedWarnings` setting and save — the extension regenerates the clangd user configuration automatically and clangd reloads it; you can also run `Code::Blocks: Generate compile_commands.json…` manually.
+A: This is a cross-boundary conflict between embedded SDK headers (such as `typedef.h`) and toolchain system headers (such as `_stdint.h`) over types like `__int32_t` — GCC compiles it but clangd/clang reports it. Since 0.8.98-dev this diagnostic is **suppressed by default** (written to the clangd user configuration `Diagnostics.Suppress`). To show it again, remove `redefinition_different_typedef` from the `codeblocks.clangd.suppressedWarnings` setting and save — the extension regenerates the clangd user configuration and restarts clangd (so open files apply it immediately); you can also run `Code::Blocks: Generate compile_commands.json…` manually.
 
 **Q: I added a suppression (such as `-Wempty-body`) to `codeblocks.clangd.suppressedWarnings`, but clangd still reports it?**
 A: Check three places in order: ① whether `Diagnostics.Suppress` in this project's fragment in `%LocalAppData%\clangd\config.yaml` contains the entry (after a settings change the extension regenerates it automatically and the Output channel prints "settings changed, regenerating with the new settings" and "clangd user configuration updated"); ② whether the value is written as a **string array** (a string is split by comma/whitespace with a hint in the Output channel, and any other type falls back to the default); ③ whether clangd actually reloaded the configuration (`clangd: Restart language server` forces a reload). In addition, diagnostics under headers (`.h`) are suppressed entirely by `codeblocks.clangd.suppressHeaderDiagnostics` by default, independent of the suppression list.
@@ -1033,7 +1035,7 @@ The Code::Blocks features below were assessed as **not to be re-implemented in t
 
 ### 16.2 Version history
 
-This manual describes the **current** behavior only. Per-version changes and upgrade notes live in [CHANGELOG](../../CHANGELOG.md) and the [release notes index](../release/00-index.md); 0.10.0 focuses on the rename to **Originium IDE for Code::Blocks** and Agent change audit/undo.
+This manual describes the **current** behavior only. Per-version changes and upgrade notes live in [CHANGELOG](../../CHANGELOG.md) and the [release notes index](../release/00-index.md); 0.10.1 focuses on clangd external-change diagnostics (external source/header rewrites, a window-focus fallback, and an automatic restart when the configuration changes); 0.10.0 completed the rename to **Originium IDE for Code::Blocks** and Agent change audit/undo.
 ## License
 
 [GPL v3](../../LICENSE.md). The TypeScript code is an independent rewrite; `resources/compilers/*.xml` is derived from GPL v3 sources.

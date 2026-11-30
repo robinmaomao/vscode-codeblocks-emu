@@ -6,7 +6,7 @@ Originium IDE 是原生移植 Code::Blocks 核心功能到 VS Code 的扩展 —
 
 直接在 VS Code 中打开 `.cbp` / `.workspace` 工程，即可获得与 Code::Blocks 对齐的构建、调试与工程浏览体验。
 
-> **作者**：Robinmaomao ｜ **版本**：0.10.0
+> **作者**：Robinmaomao ｜ **版本**：0.10.1
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE.md)
 
@@ -132,10 +132,10 @@ code --install-extension robinmaomao.originium-ide
 
 ### 方式二：从 GitHub Releases 安装
 
-从 [Releases](https://github.com/robinmaomao/vscode-codeblocks-emu/releases) 下载 `originium-ide-0.10.0.vsix`：
+从 [Releases](https://github.com/robinmaomao/vscode-codeblocks-emu/releases) 下载 `originium-ide-0.10.1.vsix`：
 
 ```powershell
-code --install-extension originium-ide-0.10.0.vsix --force
+code --install-extension originium-ide-0.10.1.vsix --force
 ```
 
 ### 方式三：从源码构建
@@ -143,7 +143,7 @@ code --install-extension originium-ide-0.10.0.vsix --force
 ```powershell
 npm install
 npm run package
-code --install-extension originium-ide-0.10.0.vsix --force
+code --install-extension originium-ide-0.10.1.vsix --force
 ```
 
 > `npm run package` = `vsce package`（打包前会自动执行 `vscode:prepublish` 钩子 = `tsc` 编译（`dist/`，本地测试用）+ esbuild 单文件打包（`bundle/extension.js`，发布入口））；直接运行 `npx vsce package` / `npx vsce publish` 同样会自动构建，不会打进过期或缺失的 `bundle/`；Windows 下建议使用 `npm.cmd` / `npx.cmd`（PSReadLine 执行策略）。
@@ -230,7 +230,7 @@ code --extensionDevelopmentPath="." --disable-extensions --new-window
 | `codeblocks.clangd.queryDriver` | `false` | 开启后若 `clangd.arguments` 缺 `--query-driver` 则在输出通道提示（命令 `Configure clangd --query-driver` 可一键写入） |
 | `codeblocks.clangd.extraConfig` | `""` | 自由 YAML，作为同作用域**后置**片段注入（可覆盖扩展写入的任意键；扩展自动补 `If.PathMatch`） |
 
-> 完整 96 项设置（10 个分区，中英双语描述）见 [docs/guide/settings.md](./docs/guide/settings.md)（英文版 [settings.en.md](./docs/guide/settings.en.md)）。另有两条 clangd 命令：`Code::Blocks: Clean Stale clangd Config Fragments`（清理失效片段 + 孤儿缓存目录，预览后确认）与 `Code::Blocks: Configure clangd --query-driver`（交叉编译器保真）。
+> 完整 98 项设置（10 个分区，中英双语描述）见 [docs/guide/settings.md](./docs/guide/settings.md)（英文版 [settings.en.md](./docs/guide/settings.en.md)）。另有 clangd 命令：`Code::Blocks: Clean Stale clangd Config Fragments`（清理失效片段 + 孤儿缓存目录，预览后确认）、`Code::Blocks: Configure clangd --query-driver`（交叉编译器保真）与 `Code::Blocks: Refresh clangd Diagnostics`（外部改动后只刷新已打开文件诊断，不重启/不重建索引）。
 
 ## 架构
 

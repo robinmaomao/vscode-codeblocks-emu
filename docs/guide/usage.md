@@ -2,7 +2,7 @@
 
 > 语言：**中文** ｜ [English](./usage.en.md)
 >
-> 版本：0.10.0 ｜ 本扩展为 Code::Blocks 核心功能的原生移植，直接驱动 GCC / GDB，**不依赖** `tasks.json` / `launch.json`。
+> 版本：0.10.1 ｜ 本扩展为 Code::Blocks 核心功能的原生移植，直接驱动 GCC / GDB，**不依赖** `tasks.json` / `launch.json`。
 
 ---
 
@@ -51,7 +51,7 @@ Originium IDE for Code::Blocks 是一个「迷你 IDE 内核」：直接解析 `
 ### 2.1 从 VSIX 安装
 
 ```powershell
-code --install-extension originium-ide-0.10.0.vsix --force
+code --install-extension originium-ide-0.10.1.vsix --force
 ```
 
 ### 2.2 从源码构建
@@ -59,7 +59,7 @@ code --install-extension originium-ide-0.10.0.vsix --force
 ```powershell
 npm install
 npm run package
-code --install-extension originium-ide-0.10.0.vsix --force
+code --install-extension originium-ide-0.10.1.vsix --force
 ```
 
 > `npm run package` = `vsce package`（打包前自动执行 `vscode:prepublish` 钩子 = `tsc` 编译（`dist/`，本地测试用）+ **esbuild 单文件打包**（`bundle/extension.js`，发布入口））；
@@ -413,9 +413,10 @@ code --extensionDevelopmentPath="." --disable-extensions --new-window
 2. **用户级 clangd 配置 `config.yaml`** —— 用 `If.PathMatch` 把编译数据库按工程树作用域指向上面的缓存目录（Windows 位于 `%LocalAppData%\clangd\config.yaml`），不影响用户其它内容。
 
 - 命令：`Code::Blocks: Generate compile_commands.json (IntelliSense)`（手动重新生成，并检测 clangd）
-- 打开工程、切换活动项目时自动重新生成；**修改影响产物的 `codeblocks.clangd.*` 设置后也会自动重新生成一次**（约 150ms 去抖合并；clangd 自己会重载 `config.yaml`，无需重启或重载窗口），生成/跳过都会在输出通道留痕。只影响展示/提示的 `buildLogDiagnostics`、`restartOnActiveProjectSwitch` 不改变产物，**不会**触发重建（避免大工程每次改设置都全量收集编译命令）；「生成 compile_commands.json」命令与手动重检会顺带清除 clangd 探测缓存，刚安装/下载完也能立即生效。未打开工程时不做生成（作用域未知），下次打开工程按新设置生成。
+- 打开工程、切换活动项目时自动重新生成；**修改影响产物的 `codeblocks.clangd.*` 设置后也会自动重新生成一次**（约 150ms 去抖合并；配置实际写入后会重启 clangd，让已打开文件立即应用新配置——clangd 不监听配置文件，内容未变时 `didSave` 也不会刷新诊断；启动恢复期间跳过重启），生成/跳过都会在输出通道留痕。只影响展示/提示的 `buildLogDiagnostics`、`restartOnActiveProjectSwitch` 不改变产物，**不会**触发重建（避免大工程每次改设置都全量收集编译命令）；「生成 compile_commands.json」命令与手动重检会顺带清除 clangd 探测缓存，刚安装/下载完也能立即生效。未打开工程时不做生成（作用域未知），下次打开工程按新设置生成。
 - **改编译器后同样立即生效**：编译数据库里的编译命令、`--target`、系统头 `-isystem` 全部按当前编译器推导，因此修改 `codeblocks.compilerId` / `codeblocks.masterPath` / `codeblocks.compilerPrograms` 时会**按新编译器重新生成**并在编译数据库真正变化后**重启 clangd**（否则已打开文件仍按旧编译命令报错/补全），底部状态栏 `Compiler:` 同步刷新。编译器变化不提供关闭项（不重启等于设置没生效）；切换活动工程的重启可用 `codeblocks.clangd.restartOnActiveProjectSwitch` 关闭。
 - **inactive 区域装饰自动恢复**：clangd 扩展在语言客户端「原地重启」（`LanguageClient.restart()`，0.8.144 起本扩展改用该方式以避免 `clangd.applyFix` 重复注册）后，旧装饰类型被 `dispose` 但没有清空，此后不会再重建，表现为 `#ifdef` 关闭的代码**不变暗**（关闭/重开文件或重载窗口才恢复）。本扩展监听 clangd 客户端状态：停止/启动过渡时清掉旧装饰，进入 Running 后立即重建装饰类型并重新应用已收到的区域，无需手动重开文件。
+- **外部改动自动刷新诊断**：编辑器之外改写工作区内的 C/C++ 源文件/头文件（其它编辑器、脚本、git，或已打开文件被外部改写后自动重载）时，扩展会去抖合并后向 clangd 发送一次 `textDocument/didSave`，让 clangd 重解析所有已打开文件并读取最新头文件内容——不写盘、不弄脏缓冲区、不重启语言服务器、不重建索引；编辑器内本地保存不会重复触发。clangd 本身只在保存/编译命令变化时重解析打开文件，`workspace/didChangeWatchedFiles` 不会刷新诊断（上游行为）。开关 `codeblocks.clangd.refreshOnExternalChange`（默认开）；漏事件（被 `files.watcherExclude` 排除、网络盘等）可用命令 `Code::Blocks: Refresh clangd Diagnostics` 手动触发（比 `Restart clangd Language Server` 轻）。窗口重新获得焦点时还会兜底刷新一次（10s 节流，覆盖工作区外 SDK 头、网络盘、被 watcher 排除的目录等 watcher 覆盖不到的场景）；外部编辑工程 `.clangd` 或用户 `config.yaml` 时，扩展会重启 clangd 让已打开文件应用新配置（`codeblocks.clangd.restartOnConfigChange`，默认开；启动恢复期间跳过；工作区**之外**的 `.clangd` 不在 watcher 覆盖范围，改动后请手动重启）。注意：只刷新已打开文件的诊断，clangd 的后台索引不会因此重扫外部改动（跳转/符号可能仍旧，直到重启 clangd）。
 - **设置取值容错**：`suppressedWarnings` / `forcedIncludes` / `excludeDirs` 都是字符串数组。若手改 `settings.json` 时误写成字符串（如 `"codeblocks.clangd.suppressedWarnings": "-Wunused-function, -Wempty-body"`），扩展会**按逗号/分号/空白拆分**后使用；写成其它类型则**回退设置默认值**，并在输出通道给出 `取值类型不正确` 提示（否则「设置里配了却没写进 `config.yaml`」难以排查）。数组值会顺带 trim、去空、去重。
 - **历史残留自动清理**：扩展只会重写「本次打开作用域」的片段，项目被删除/移动后旧片段会永久残留（clangd 每次都要解析它们）。因此每次生成配置时会**顺带清理失效片段**（作用域目录或编译数据库目录已不存在者），并把清理数量打印到输出通道；也可用命令 `Code::Blocks: Clean Stale clangd Config Fragments` 手动预览 + 清理（同时清理扩展缓存目录里已无对应片段的孤儿 `compile_commands.json` 目录，可重建）。**安全边界**：只动扩展自己标记的片段（`# >>> codeblocks-vscode <hash> begin`…`end`），用户自有内容一律不碰；网络盘/未挂载盘符（如未映射的 `Z:`、U 盘）与 `\\server\share` 路径一律跳过，不会误删。
 
@@ -469,6 +470,7 @@ code --extensionDevelopmentPath="." --disable-extensions --new-window
   让已启动的语言服务器按新配置重新分析（不受 `codeblocks.clangd.restartOnActiveProjectSwitch` 限制）。
 - 输出通道会打印一行原因，例如「已打开工程，重启 clangd 以套用新的编译数据库 / 配置」，可据此确认是否触发了重启。
 - 需要手动触发时：命令 `Code::Blocks: Restart clangd Language Server`（菜单 `Code::Blocks → Settings → clangd / IntelliSense → Restart clangd Language Server`）。
+- 只想刷新**已打开文件**的诊断、不重启/不重建索引时：命令 `Code::Blocks: Refresh clangd Diagnostics`（同一菜单）。
 
 
 **未安装 clangd 时的兜底（轻量符号补全）：**
@@ -961,7 +963,7 @@ A：目标类型误设为 Windows GUI 应用。改为控制台应用（`<Option 
 A：执行 `Code::Blocks: Detect Compilers` 重新探测；同名工具链按安装目录 `masterPath` 与版本号区分。
 
 **Q：clangd 报 `typedef redefinition with different types`（`redefinition_different_typedef`）？**
-A：这是嵌入式 SDK 头文件（如 `typedef.h`）与工具链系统头（如 `_stdint.h`）对 `__int32_t` 等类型的跨界冲突——GCC 能编过、clangd/clang 会报错。0.8.98-dev 起该诊断**默认压制**（写入 clangd 用户配置 `Diagnostics.Suppress`）。如需恢复显示，从设置 `codeblocks.clangd.suppressedWarnings` 移除 `redefinition_different_typedef` 保存即可——扩展会自动重新生成 clangd 用户配置、clangd 自动重载；也可手动执行 `Code::Blocks: Generate compile_commands.json…`。
+A：这是嵌入式 SDK 头文件（如 `typedef.h`）与工具链系统头（如 `_stdint.h`）对 `__int32_t` 等类型的跨界冲突——GCC 能编过、clangd/clang 会报错。0.8.98-dev 起该诊断**默认压制**（写入 clangd 用户配置 `Diagnostics.Suppress`）。如需恢复显示，从设置 `codeblocks.clangd.suppressedWarnings` 移除 `redefinition_different_typedef` 保存即可——扩展会自动重新生成 clangd 用户配置并重启 clangd（让已打开文件立即生效）；也可手动执行 `Code::Blocks: Generate compile_commands.json…`。
 
 **Q：在 `codeblocks.clangd.suppressedWarnings` 里加了压制项（如 `-Wempty-body`），clangd 仍报该诊断？**
 A：按顺序查三处：① `%LocalAppData%\clangd\config.yaml` 里本工程片段的 `Diagnostics.Suppress` 是否含该项（改设置后扩展会自动重新生成，输出通道会打印「设置已变更，按新设置重新生成」与「已更新 clangd 用户配置」）；② 值的写法是否是**字符串数组**（写成字符串会被按逗号/空白拆分并在输出通道提示，写成其它类型会回退默认值）；③ clangd 是否真的重载了配置（`clangd: Restart language server` 可强制重载）。另外头文件（`.h`）下的诊断默认被 `codeblocks.clangd.suppressHeaderDiagnostics` 整体压制，与压制列表无关。
@@ -1036,7 +1038,7 @@ A：**已全覆盖**（0.8.132 批次 2，2026-11 菜单优化后同步）。构
 ### 16.2 版本变更记录
 
 本手册只描述**当前版本**的行为。逐版本新增、修复与升级提示见 [CHANGELOG](../../CHANGELOG.md) 与 [逐版本发布说明](../release/00-index.md)；
-0.10.0 的重点是更名 **Originium IDE for Code::Blocks** 与 Agent 变更审计/一键撤销。
+0.10.1 的重点是 clangd 外部改动诊断刷新（外部改写源文件/头文件、窗口焦点兜底、配置变化自动重启）；0.10.0 完成了更名 **Originium IDE for Code::Blocks** 与 Agent 变更审计/一键撤销。
 ## 许可证
 
 [GPL v3](../../LICENSE.md)。TypeScript 代码为独立重写；`resources/compilers/*.xml` 派生自 GPL v3 源码。

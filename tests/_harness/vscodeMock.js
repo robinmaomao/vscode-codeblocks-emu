@@ -44,6 +44,16 @@ class ThemeColor { constructor(id) { this.id = id; } }
 const QuickPickItemKind = { Separator: -1, Default: 0 };
 class MarkdownString { constructor(value) { this.value = value; } appendText(t) { this.value += t; return this; } appendMarkdown(t) { this.value += t; return this; } appendCodeblock(t, lang) { this.value += '```' + (lang || '') + '\n' + t + '\n```'; return this; } }
 class ShellExecution { constructor(command, options) { this.command = command; this.options = options; } }
+
+/** vscode.RelativePattern：base 可以是 Uri、workspace folder 或路径字符串 */
+class RelativePattern {
+  constructor(base, pattern) {
+    this.baseUri = base && base.uri ? base.uri : base;
+    this.base = base && base.uri ? base.uri.fsPath : (base && base.fsPath) || String(base ?? '');
+    this.pattern = pattern;
+  }
+  toString() { return `${this.base}/${this.pattern}`; }
+}
 class Task {
   constructor(definition, scope, name, source, execution, problemMatchers) {
     Object.assign(this, { definition, scope, name, source, execution, problemMatchers });
@@ -215,6 +225,7 @@ function createVscodeMock(opts = {}) {
         has: (key) => (section ? `${section}.${key}` : key) in configStore,
       }),
       onDidChangeConfiguration: (listener) => { configChangeListeners.push(listener); return new Disposable(); },
+      onWillSaveTextDocument: () => new Disposable(),
       onDidSaveTextDocument: () => new Disposable(),
       onDidOpenTextDocument: () => new Disposable(),
       onDidCloseTextDocument: () => new Disposable(),
@@ -224,12 +235,13 @@ function createVscodeMock(opts = {}) {
         const handlers = { create: [], change: [], delete: [] };
         const w = {
           pattern,
+          disposed: false,
           onDidChange: (l) => { handlers.change.push(l); return new Disposable(); },
           onDidCreate: (l) => { handlers.create.push(l); return new Disposable(); },
           onDidDelete: (l) => { handlers.delete.push(l); return new Disposable(); },
-          dispose() {},
-          /** 测试用：触发对应事件（kind: create | change | delete） */
-          __emit: (kind, uri) => handlers[kind].forEach((l) => l(uri)),
+          dispose() { w.disposed = true; },
+          /** 测试用：触发对应事件（kind: create | change | delete）；已销毁的 watcher 不再派发 */
+          __emit: (kind, uri) => { if (!w.disposed) handlers[kind].forEach((l) => l(uri)); },
         };
         fileWatchers.push(w);
         return w;
@@ -344,6 +356,7 @@ function createVscodeMock(opts = {}) {
     },
     Task,
     ShellExecution,
+    RelativePattern,
     TaskScope,
     TaskGroup,
     TaskRevealKind,
@@ -451,4 +464,4 @@ function installVscodeMock(opts = {}) {
 
 function currentMock() { return installed; }
 
-module.exports = { installVscodeMock, createVscodeMock, currentMock, Uri, EventEmitter, Disposable, TreeItem };
+module.exports = { installVscodeMock, createVscodeMock, currentMock, Uri, EventEmitter, Disposable, TreeItem, RelativePattern };

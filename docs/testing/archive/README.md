@@ -1,6 +1,6 @@
 # 测试与验收归档索引
 
-> 本目录保存历史版本的测试报告、功能审计与 E3 手工验收记录；**当前版本**报告在 [`../test-report-0.10.0.md`](../test-report-0.10.0.md)。
+> 本目录保存历史版本的测试报告、功能审计与 E3 手工验收记录；**当前版本**报告在 [`../test-report-0.10.1.md`](../test-report-0.10.1.md)。
 > 测试方案见 [`../strategy.md`](../strategy.md)，发布说明索引见 [`../../release/00-index.md`](../../release/00-index.md)。
 
 ## 测试报告
@@ -23,6 +23,7 @@
 | [test-report-0.9.1-archive.md](./test-report-0.9.1-archive.md) | 0.9.1 clangd 重启修复 |
 | [test-report-0.9.2-archive.md](./test-report-0.9.2-archive.md) | 0.9.2 合并后九轮复查 |
 | [test-report-0.9.3-archive.md](./test-report-0.9.3-archive.md) | 0.9.3 Agent 上手体验与安全护栏 |
+| [test-report-0.10.0-archive.md](./test-report-0.10.0-archive.md) | 0.10.0 更名与 Agent 变更审计/撤销 |
 
 ## 功能审计
 

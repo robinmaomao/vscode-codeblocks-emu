@@ -132,6 +132,8 @@ Example:
 | `codeblocks.clangd.enabled` | boolean | `true` |  | Enable clangd integration: generate `compile_commands.json` and update the clangd user config; off falls back to lightweight completion. |
 | `codeblocks.clangd.buildLogDiagnostics` | string | `build` |  | Build Log diagnostics source: `build` = full build-engine diagnostics; `clangd` = clangd diagnostics (opened files only). |
 | `codeblocks.clangd.restartOnActiveProjectSwitch` | boolean | `true` |  | Restart clangd when switching active projects and the compile database actually changes. |
+| `codeblocks.clangd.refreshOnExternalChange` | boolean | `true` |  | Re-analyze open files when a workspace C/C++ source/header is changed outside the editor (one `textDocument/didSave`; no writes, no restart/re-index; local saves are not re-triggered). |
+| `codeblocks.clangd.restartOnConfigChange` | boolean | `true` |  | Restart clangd when the generated user config actually changes or the project `.clangd` / user `config.yaml` is edited outside the extension, so open files apply the new configuration immediately (clangd does not watch its config files; skipped during the startup restore). When off, new settings apply on the next edit/save or a manual restart. |
 | `codeblocks.clangd.forcedIncludes` | array | `["global.h"]` |  | Base headers force-included when analyzing headers; looked up in include search paths and added with `-include` when found. |
 | `codeblocks.clangd.suppressedWarnings` | array | `["-Wunused-function","redefinition_different_typedef"]` |  | Diagnostics written to clangd `Diagnostics.Suppress`. |
 | `codeblocks.clangd.suppressHeaderDiagnostics` | boolean | `true` |  | Suppress all diagnostics when analyzing headers standalone (`.c` files unaffected). |

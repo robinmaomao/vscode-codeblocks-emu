@@ -249,10 +249,11 @@ export function nextClangdRestartRetry(attempts: number): ClangdRestartRetry {
  *
  * 关键约束（修复 “couldn't create connection to server” / `command 'clangd.applyFix' already exists` 弹窗）：
  * 1. 数据库未变且配置也没变 → 无事可做，不重启；
- * 2. 数据库未变、只有配置变化 → clangd 会监听 config.yaml 并即时生效，一般不重启（避免无谓的重新索引）；
+ * 2. 数据库未变、只有配置变化 → 不在本判定重启：clangd 不监听配置文件，需要重启才能让已打开文件
+ *    应用新配置，由 shouldRestartClangdForConfigChange 覆盖（配置未变时仍不重启，避免无谓重新索引）；
  * 3. 数据库未变、只有配置变化、且本次生成发生在**启动恢复**（窗口重载后恢复上次会话工程）期间 → 跳过重启：
  *    窗口刚重载、clangd 客户端与服务端仍在初始化窗口内，此时 dispose/重建最容易撞上命令注册竞态；
- *    配置改动由 clangd 即时生效，跳过时输出一行说明日志（执行层另有客户端状态门，见 waitForClangdRestartable）。
+ *    配置将在下次编辑/保存或手动重启后生效，跳过时输出一行说明日志（执行层另有客户端状态门，见 waitForClangdRestartable）。
  */
 
 export type ClangdRestartReason = 'project' | 'compiler' | 'open';
@@ -282,4 +283,43 @@ export function decideClangdRestart(state: ClangdRestartState): ClangdRestartAct
   if (databaseUnchanged && !configWritten) return 'skip';
   if (fromSessionRestore && reason === 'open' && databaseUnchanged && configWritten) return 'skip-config-only';
   return 'restart';
+}
+
+/**
+ * 五、配置变更重启判定
+ *
+ * 配置（用户级 config.yaml / 工程 .clangd）变更后，已打开文件的诊断不会自动刷新：
+ *  - clangd 不监听配置文件（`ClangdLSPServer::onFileEvent` 的 FIXME 明确列出 config 文件）；
+ *  - `textDocument/didSave` 在内容/头文件未变时复用 preamble/AST，不会重新发布诊断；
+ *  - 配置读取还有 5s 新鲜度窗口。
+ * 实测：写入 `.clangd` 抑制 `-Wunused-function` 后立即或 >5s 发送 didSave，均无新诊断；
+ * 只有发生一次内容变更后才生效。因此配置实际写入/外部变化时需要重启 clangd
+ * （重启合并器会与工程切换/编译数据库变化合并，避免重复索引）。
+ *
+ * 启动恢复期间仍跳过：窗口刚重载时 clangd 客户端仍在初始化，重启最容易撞上命令注册竞态
+ * （`command 'clangd.applyFix' already exists`）。
+ */
+export interface ClangdConfigRestartState {
+  /** 本次生成实际写入了新的配置内容 */
+  configWritten: boolean;
+  /** 用户是否允许「配置变化时重启 clangd」 */
+  restartOnConfigChange: boolean;
+  /** 本次生成由启动恢复触发 */
+  fromSessionRestore: boolean;
+  /** 存在需要刷新分析的消费者：clangd 扩展已激活，或已打开 C/C++ 文件 */
+  hasConsumer: boolean;
+  /**
+   * 本次生成的重启原因（open/project/compiler）。有值时说明已有更高优先级的判定
+   * （decideClangdRestart）负责，不再叠加配置重启——否则会绕过
+   * clangd.restartOnActiveProjectSwitch=false 之类的开关。
+   */
+  generationReason?: ClangdRestartReason;
+}
+
+export function shouldRestartClangdForConfigChange(state: ClangdConfigRestartState): boolean {
+  return state.configWritten
+    && state.restartOnConfigChange
+    && state.hasConsumer
+    && !state.fromSessionRestore
+    && !state.generationReason;
 }

@@ -1,7 +1,7 @@
 # 架构与模块地图
 
 > 目的：给后续功能开发一个稳定的落点说明。本文只描述**当前实现**与**已规划的拆分边界**，不重复用户文档。
-> 基线：0.10.0（Agent 变更审计 / 撤销后）。
+> 基线：0.10.1（clangd 外部改动刷新后）。
 
 ## 1. 数据流
 
@@ -35,7 +35,7 @@ flowchart LR
 | `src/debug/` | GDB/MI 会话、DAP 适配器、内存格式化 | 通过 `debugRegistry` 与 UI 解耦 |
 | `src/project/` | 新建/导入/模板、递归添加、单元文本手术、workspace 写入 | 文件级操作 |
 | `src/search/` | 工程内搜索、历史、worker | 只搜索已打开 `.cbp` |
-| `src/tools/` | AStyle、TODO、书签、编码、clangd、Profiler、SymTab、Copy Strings、LRU | 多数为纯函数或可注入依赖 |
+| `src/tools/` | AStyle、TODO、书签、编码、clangd（外部改动刷新 / 重启合并）、Profiler、SymTab、Copy Strings、LRU | 多数为纯函数或可注入依赖 |
 | `src/ui/` | TreeView / WebView 面板 / 状态栏菜单 | 展示层；面板含内联 HTML |
 | `src/ui/webview/` | WebView 公共运行时（nonce/CSP/HTML 转义/JSON 注入） | 新面板必须复用 |
 | `src/features/` | 从 `extension.ts` 拆出的命令/功能模块 | 通过依赖注入访问共享状态 |

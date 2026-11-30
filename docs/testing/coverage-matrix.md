@@ -4,15 +4,15 @@
 > 判定口径：契约项 ID（命令/视图/设置键/键位/语言/语法/DAP 能力标记）在对应测试层源码中出现即计为命中；
 > 视觉层/性能层不引用命令 ID 字面量，按 `EXPLICIT_HITS`（面/引擎级覆盖）人工补充，明细见脚本内注释。
 > 列 `src` 表示实现存在（不算测试覆盖）；`契约/无头/E2E/视觉/性能/宿主` 为六个自动化测试层。
-> 数据来源：package.json v0.10.0 + tests/** + src/**
+> 数据来源：package.json v0.10.1 + tests/** + src/**
 
 ## 汇总
 
 | 契约项 | 总数 | 契约层 | 无头层 | E2E 层 | 视觉层 | 性能层 | 宿主层 | 未覆盖 | 覆盖率 |
 |--------|------|--------|--------|--------|--------|--------|--------|--------|--------|
-| 命令 | 140 | 4 | 130 | 4 | 12 | 5 | 42 | 0 | 100% |
+| 命令 | 141 | 4 | 131 | 4 | 12 | 5 | 42 | 0 | 100% |
 | 视图 | 6 | 2 | 6 | 1 | 1 | 0 | 5 | 0 | 100% |
-| 设置 | 96 | 96 | 88 | 15 | 0 | 1 | 7 | 0 | 100% |
+| 设置 | 98 | 98 | 90 | 15 | 0 | 1 | 7 | 0 | 100% |
 | 快捷键 | 34 | 3 | 32 | 2 | 4 | 2 | 12 | 0 | 100% |
 | 语言/语法 | 6 | 0 | 6 | 3 | 2 | 1 | 3 | 0 | 100% |
 | DAP 能力 | 30 | 0 | 1 | 30 | 0 | 0 | 5 | 0 | 100% |
@@ -60,107 +60,108 @@
 | 37 | `codeblocks.generateCompileCommands` | Code::Blocks: 生成 compile_commands.json (IntelliSense) | · | ✔ | · | · | ✔ | ✔ | ✅ |
 | 38 | `codeblocks.cleanClangdConfig` | Code::Blocks: 清理失效的 clangd 配置片段 | · | ✔ | · | · | · | · | ✅ |
 | 39 | `codeblocks.restartClangd` | Code::Blocks: 重启 clangd 语言服务器 | · | ✔ | · | · | · | ✔ | ✅ |
-| 40 | `codeblocks.clangd.applyQueryDriver` | Code::Blocks: 配置 clangd --query-driver | · | ✔ | · | · | · | · | ✅ |
-| 41 | `codeblocks.debug` | Code::Blocks: 调试 | · | ✔ | ✔ | · | · | ✔ | ✅ |
-| 42 | `codeblocks.codeStats` | Code::Blocks: 代码统计 | · | · | · | · | · | ✔ | ✅ |
-| 43 | `codeblocks.copyStrings` | Code::Blocks: 复制字符串字面量 | · | ✔ | · | · | · | · | ✅ |
-| 44 | `codeblocks.profileTarget` | Code::Blocks: 性能分析目标 (gprof) | · | ✔ | · | · | · | · | ✅ |
-| 45 | `codeblocks.autoVersioning` | Code::Blocks: 自动版本管理... | · | ✔ | · | · | · | · | ✅ |
-| 46 | `codeblocks.bumpVersion` | Code::Blocks: 递增版本 | · | ✔ | · | · | · | · | ✅ |
-| 47 | `codeblocks.generateVersionHeader` | Code::Blocks: 生成版本头文件 | · | ✔ | · | · | · | · | ✅ |
-| 48 | `codeblocks.findSymbolInLibraries` | Code::Blocks: 在库中查找符号... | · | ✔ | · | · | · | · | ✅ |
-| 49 | `codeblocks.todoList` | Code::Blocks: TODO 列表 | · | ✔ | · | · | · | ✔ | ✅ |
-| 50 | `codeblocks.todo.add` | Code::Blocks: 添加 TODO 项... | · | ✔ | · | · | · | · | ✅ |
-| 51 | `codeblocks.bookmarks.toggle` | Code::Blocks: 切换书签 | · | ✔ | · | · | · | · | ✅ |
-| 52 | `codeblocks.bookmarks.prev` | Code::Blocks: 上一个书签 | · | ✔ | · | · | · | · | ✅ |
-| 53 | `codeblocks.bookmarks.next` | Code::Blocks: 下一个书签 | · | ✔ | · | · | · | · | ✅ |
-| 54 | `codeblocks.bookmarks.clearAll` | Code::Blocks: 清除全部书签 | · | ✔ | · | · | · | · | ✅ |
-| 55 | `codeblocks.openIncludeFile` | Code::Blocks: 打开包含文件 | ✔ | ✔ | · | · | · | · | ✅ |
-| 56 | `codeblocks.format` | Code::Blocks: 使用 AStyle 格式化 | · | ✔ | · | · | · | · | ✅ |
-| 57 | `codeblocks.insertHeaderGuard` | Code::Blocks: 插入头文件保护 | · | ✔ | · | · | · | · | ✅ |
-| 58 | `codeblocks.tidyComments` | Code::Blocks: 整理注释 | · | ✔ | · | · | · | · | ✅ |
-| 59 | `codeblocks.swapHeaderSource` | Code::Blocks: 切换头文件 / 源文件 | · | ✔ | · | · | · | · | ✅ |
-| 60 | `codeblocks.runTool` | Code::Blocks: 运行工具 | · | ✔ | · | · | · | · | ✅ |
-| 61 | `codeblocks.configureTools` | Code::Blocks: 配置工具... | · | ✔ | · | · | · | · | ✅ |
-| 62 | `codeblocks.showCompilerCommands` | Code::Blocks: 显示编译命令 | · | ✔ | · | · | · | ✔ | ✅ |
-| 63 | `codeblocks.exportMakefile` | Code::Blocks: 导出 Makefile | · | ✔ | · | · | · | · | ✅ |
-| 64 | `codeblocks.workspace.editDependencies` | Code::Blocks: 编辑工作区依赖 | · | ✔ | · | · | · | · | ✅ |
-| 65 | `codeblocks.importProject` | Code::Blocks: 导入工程 (Dev-C++ / VC6 / VS2010+) | · | ✔ | · | · | · | · | ✅ |
-| 66 | `codeblocks.exportTargetAsProject` | Code::Blocks: 从目标创建工程... | · | ✔ | · | · | · | · | ✅ |
-| 67 | `codeblocks.openDefaultConfig` | Code::Blocks: 打开 default.conf | · | ✔ | · | · | · | · | ✅ |
-| 68 | `codeblocks.ui.switchLanguage` | Code::Blocks: 切换界面语言… | · | ✔ | · | · | · | · | ✅ |
-| 69 | `codeblocks.moveProjectUp` | 上移 | · | ✔ | · | · | · | · | ✅ |
-| 70 | `codeblocks.moveProjectDown` | 下移 | · | ✔ | · | · | · | · | ✅ |
-| 71 | `codeblocks.removeProject` | 移除工程 | · | ✔ | · | · | · | · | ✅ |
-| 72 | `codeblocks.closeProject` | 关闭工程 | · | ✔ | · | · | · | ✔ | ✅ |
-| 73 | `codeblocks.saveProject` | 保存工程 | · | ✔ | · | · | · | · | ✅ |
-| 74 | `codeblocks.saveProjectAs` | Code::Blocks: 工程另存为... | · | ✔ | · | · | · | · | ✅ |
-| 75 | `codeblocks.saveWorkspace` | Code::Blocks: 保存工作区 | · | ✔ | · | · | · | · | ✅ |
-| 76 | `codeblocks.saveWorkspaceAs` | Code::Blocks: 工作区另存为... | · | ✔ | · | · | · | · | ✅ |
-| 77 | `codeblocks.closeWorkspace` | Code::Blocks: 关闭工作区 | · | ✔ | · | · | · | · | ✅ |
-| 78 | `codeblocks.openDefaultWorkspace` | Code::Blocks: 打开默认工作区 | · | ✔ | · | · | · | · | ✅ |
-| 79 | `codeblocks.removeFiles` | 移除文件… | · | ✔ | · | · | · | · | ✅ |
-| 80 | `codeblocks.projectTree.expandAll` | 全部展开 | · | ✔ | · | · | · | · | ✅ |
-| 81 | `codeblocks.projectTree.collapseAll` | 全部折叠 | · | ✔ | · | · | · | · | ✅ |
-| 82 | `codeblocks.reloadProject` | Code::Blocks: 从磁盘重新加载工程 | · | ✔ | · | · | · | · | ✅ |
-| 83 | `codeblocks.buildProject` | 构建 | · | ✔ | · | · | · | · | ✅ |
-| 84 | `codeblocks.rebuildProject` | 重新构建 | · | ✔ | · | · | · | · | ✅ |
-| 85 | `codeblocks.cleanProject` | 清理 | · | ✔ | · | · | · | · | ✅ |
-| 86 | `codeblocks.addFile` | 添加文件... | · | ✔ | · | · | · | · | ✅ |
-| 87 | `codeblocks.addFilesRecursively` | 递归添加文件... | · | ✔ | · | · | · | · | ✅ |
-| 88 | `codeblocks.findFile` | 查找文件... | · | ✔ | · | · | · | · | ✅ |
-| 89 | `codeblocks.searchProjectFiles` | 工程搜索：查找工程文件 | · | ✔ | · | · | · | · | ✅ |
-| 90 | `codeblocks.searchInProjectFiles` | 工程搜索：在工程文件中搜索 | · | ✔ | · | · | · | · | ✅ |
-| 91 | `codeblocks.fileProperties` | 属性... | · | ✔ | · | · | · | ✔ | ✅ |
-| 92 | `codeblocks.renameFile` | 重命名文件... | · | ✔ | · | · | · | · | ✅ |
-| 93 | `codeblocks.newVirtualFolder` | 新建虚拟文件夹... | · | ✔ | · | · | · | · | ✅ |
-| 94 | `codeblocks.renameVirtualFolder` | 重命名虚拟文件夹... | · | ✔ | · | · | · | · | ✅ |
-| 95 | `codeblocks.deleteVirtualFolder` | 删除虚拟文件夹 | · | ✔ | · | · | · | · | ✅ |
-| 96 | `codeblocks.removeFile` | 从工程移除文件 | · | ✔ | · | · | · | · | ✅ |
-| 97 | `codeblocks.openContainingFolder` | 打开所在文件夹 | · | ✔ | · | · | · | · | ✅ |
-| 98 | `codeblocks.toggleCompile` | 编译文件 | · | ✔ | · | · | · | · | ✅ |
-| 99 | `codeblocks.toggleLink` | 链接文件 | · | ✔ | · | · | · | · | ✅ |
-| 100 | `codeblocks.compileFile` | 构建文件 | · | ✔ | · | · | ✔ | · | ✅ |
-| 101 | `codeblocks.cleanFile` | 清理文件 | · | ✔ | · | · | · | · | ✅ |
-| 102 | `codeblocks.editFileBuildCommand` | 编辑自定义构建命令... | · | ✔ | · | · | · | · | ✅ |
-| 103 | `codeblocks.nextError` | Code::Blocks: 下一个错误 | · | ✔ | · | · | · | ✔ | ✅ |
-| 104 | `codeblocks.prevError` | Code::Blocks: 上一个错误 | · | · | · | · | · | ✔ | ✅ |
-| 105 | `codeblocks.compileCurrentFile` | Code::Blocks: 编译当前文件 | · | ✔ | · | · | · | ✔ | ✅ |
-| 106 | `codeblocks.clearErrors` | Code::Blocks: 清除全部错误 | · | ✔ | · | · | · | ✔ | ✅ |
-| 107 | `codeblocks.activatePriorProject` | Code::Blocks: 激活上一个工程 | · | ✔ | · | · | · | · | ✅ |
-| 108 | `codeblocks.activateNextProject` | Code::Blocks: 激活下一个工程 | · | ✔ | · | · | · | · | ✅ |
-| 109 | `codeblocks.toggleCategorize` | Code::Blocks: 按文件类型分组显示工程树 | · | ✔ | · | · | · | ✔ | ✅ |
-| 110 | `codeblocks.clearRecentProjects` | Code::Blocks: 清除最近工程 | · | ✔ | · | · | · | · | ✅ |
-| 111 | `codeblocks.projectNotes` | Code::Blocks: 工程备注 | · | ✔ | · | · | · | · | ✅ |
-| 112 | `codeblocks.setProgramArguments` | Code::Blocks: 设置程序参数 | · | ✔ | · | · | · | · | ✅ |
-| 113 | `codeblocks.showGlobalVariables` | Code::Blocks: 显示全局变量 | · | ✔ | · | · | · | ✔ | ✅ |
-| 114 | `codeblocks.backtickCache` | Code::Blocks: 反引号缓存... | · | ✔ | · | · | · | · | ✅ |
-| 115 | `codeblocks.clearBacktickCache` | Code::Blocks: 清除反引号缓存 | · | ✔ | · | · | · | · | ✅ |
-| 116 | `codeblocks.keybindings.check` | Code::Blocks: 检查快捷键冲突 | · | · | · | · | · | ✔ | ✅ |
-| 117 | `codeblocks.keybindings.apply` | Code::Blocks: 应用快捷键 | · | · | · | · | · | ✔ | ✅ |
-| 118 | `codeblocks.keybindings.configure` | Code::Blocks: 配置快捷键... | · | ✔ | · | · | · | · | ✅ |
-| 119 | `codeblocks.keybindings.reset` | Code::Blocks: 重置快捷键 | · | · | · | · | · | ✔ | ✅ |
-| 120 | `codeblocks.keybindings.panel` | Code::Blocks: 快捷键设置 | · | ✔ | · | ✔ | · | ✔ | ✅ |
-| 121 | `codeblocks.keybindings.export` | Code::Blocks: 导出快捷键方案 | · | ✔ | · | · | · | · | ✅ |
-| 122 | `codeblocks.keybindings.import` | Code::Blocks: 导入快捷键方案 | · | ✔ | · | · | · | · | ✅ |
-| 123 | `codeblocks.debug.refreshRegisters` | Code::Blocks: 刷新寄存器 | · | · | · | · | · | ✔ | ✅ |
-| 124 | `codeblocks.debug.sendGdbCommand` | Code::Blocks: 发送 GDB 命令... | · | ✔ | · | · | · | · | ✅ |
-| 125 | `codeblocks.debug.setNextStatement` | Code::Blocks: 设置下一条语句 | · | ✔ | · | · | · | ✔ | ✅ |
-| 126 | `codeblocks.debug.nextInstruction` | Code::Blocks: 单步指令 | · | ✔ | · | · | · | · | ✅ |
-| 127 | `codeblocks.debug.stepIntoInstruction` | Code::Blocks: 单步进入指令 | · | ✔ | · | · | · | · | ✅ |
-| 128 | `codeblocks.debug.examineMemory` | Code::Blocks: 查看内存... | · | ✔ | · | · | · | · | ✅ |
-| 129 | `codeblocks.debug.attachToProcess` | Code::Blocks: 附加到进程... | · | ✔ | · | · | · | · | ✅ |
-| 130 | `codeblocks.debug.detach` | Code::Blocks: 分离调试 | · | ✔ | · | · | · | · | ✅ |
-| 131 | `codeblocks.debug.addSymbolFile` | Code::Blocks: 添加符号文件... | · | ✔ | · | · | · | · | ✅ |
-| 132 | `codeblocks.debug.infoFrame` | Code::Blocks: 调试信息 · 当前栈帧 | · | ✔ | · | · | · | ✔ | ✅ |
-| 133 | `codeblocks.debug.infoSharedLibrary` | Code::Blocks: 调试信息 · 已加载库 | · | ✔ | · | · | · | · | ✅ |
-| 134 | `codeblocks.debug.infoFiles` | Code::Blocks: 调试信息 · 目标与文件 | · | ✔ | · | · | · | ✔ | ✅ |
-| 135 | `codeblocks.debug.infoFloat` | Code::Blocks: 调试信息 · FPU 状态 | · | ✔ | · | · | · | · | ✅ |
-| 136 | `codeblocks.debug.infoSignals` | Code::Blocks: 调试信息 · 信号处理 | · | ✔ | · | · | · | · | ✅ |
-| 137 | `codeblocks.agent.status` | Code::Blocks: Agent 状态 | · | ✔ | · | · | · | · | ✅ |
-| 138 | `codeblocks.agent.installSkill` | Code::Blocks: 安装 Agent Skill… | · | ✔ | · | · | · | · | ✅ |
-| 139 | `codeblocks.agent.history` | Code::Blocks: Agent 变更历史… | ✔ | · | · | · | · | ✔ | ✅ |
-| 140 | `codeblocks.agent.undoLast` | Code::Blocks: 撤销最近一次 Agent 变更 | · | · | · | · | · | ✔ | ✅ |
+| 40 | `codeblocks.refreshClangdDiagnostics` | Code::Blocks: 刷新 clangd 诊断 | · | ✔ | · | · | · | · | ✅ |
+| 41 | `codeblocks.clangd.applyQueryDriver` | Code::Blocks: 配置 clangd --query-driver | · | ✔ | · | · | · | · | ✅ |
+| 42 | `codeblocks.debug` | Code::Blocks: 调试 | · | ✔ | ✔ | · | · | ✔ | ✅ |
+| 43 | `codeblocks.codeStats` | Code::Blocks: 代码统计 | · | · | · | · | · | ✔ | ✅ |
+| 44 | `codeblocks.copyStrings` | Code::Blocks: 复制字符串字面量 | · | ✔ | · | · | · | · | ✅ |
+| 45 | `codeblocks.profileTarget` | Code::Blocks: 性能分析目标 (gprof) | · | ✔ | · | · | · | · | ✅ |
+| 46 | `codeblocks.autoVersioning` | Code::Blocks: 自动版本管理... | · | ✔ | · | · | · | · | ✅ |
+| 47 | `codeblocks.bumpVersion` | Code::Blocks: 递增版本 | · | ✔ | · | · | · | · | ✅ |
+| 48 | `codeblocks.generateVersionHeader` | Code::Blocks: 生成版本头文件 | · | ✔ | · | · | · | · | ✅ |
+| 49 | `codeblocks.findSymbolInLibraries` | Code::Blocks: 在库中查找符号... | · | ✔ | · | · | · | · | ✅ |
+| 50 | `codeblocks.todoList` | Code::Blocks: TODO 列表 | · | ✔ | · | · | · | ✔ | ✅ |
+| 51 | `codeblocks.todo.add` | Code::Blocks: 添加 TODO 项... | · | ✔ | · | · | · | · | ✅ |
+| 52 | `codeblocks.bookmarks.toggle` | Code::Blocks: 切换书签 | · | ✔ | · | · | · | · | ✅ |
+| 53 | `codeblocks.bookmarks.prev` | Code::Blocks: 上一个书签 | · | ✔ | · | · | · | · | ✅ |
+| 54 | `codeblocks.bookmarks.next` | Code::Blocks: 下一个书签 | · | ✔ | · | · | · | · | ✅ |
+| 55 | `codeblocks.bookmarks.clearAll` | Code::Blocks: 清除全部书签 | · | ✔ | · | · | · | · | ✅ |
+| 56 | `codeblocks.openIncludeFile` | Code::Blocks: 打开包含文件 | ✔ | ✔ | · | · | · | · | ✅ |
+| 57 | `codeblocks.format` | Code::Blocks: 使用 AStyle 格式化 | · | ✔ | · | · | · | · | ✅ |
+| 58 | `codeblocks.insertHeaderGuard` | Code::Blocks: 插入头文件保护 | · | ✔ | · | · | · | · | ✅ |
+| 59 | `codeblocks.tidyComments` | Code::Blocks: 整理注释 | · | ✔ | · | · | · | · | ✅ |
+| 60 | `codeblocks.swapHeaderSource` | Code::Blocks: 切换头文件 / 源文件 | · | ✔ | · | · | · | · | ✅ |
+| 61 | `codeblocks.runTool` | Code::Blocks: 运行工具 | · | ✔ | · | · | · | · | ✅ |
+| 62 | `codeblocks.configureTools` | Code::Blocks: 配置工具... | · | ✔ | · | · | · | · | ✅ |
+| 63 | `codeblocks.showCompilerCommands` | Code::Blocks: 显示编译命令 | · | ✔ | · | · | · | ✔ | ✅ |
+| 64 | `codeblocks.exportMakefile` | Code::Blocks: 导出 Makefile | · | ✔ | · | · | · | · | ✅ |
+| 65 | `codeblocks.workspace.editDependencies` | Code::Blocks: 编辑工作区依赖 | · | ✔ | · | · | · | · | ✅ |
+| 66 | `codeblocks.importProject` | Code::Blocks: 导入工程 (Dev-C++ / VC6 / VS2010+) | · | ✔ | · | · | · | · | ✅ |
+| 67 | `codeblocks.exportTargetAsProject` | Code::Blocks: 从目标创建工程... | · | ✔ | · | · | · | · | ✅ |
+| 68 | `codeblocks.openDefaultConfig` | Code::Blocks: 打开 default.conf | · | ✔ | · | · | · | · | ✅ |
+| 69 | `codeblocks.ui.switchLanguage` | Code::Blocks: 切换界面语言… | · | ✔ | · | · | · | · | ✅ |
+| 70 | `codeblocks.moveProjectUp` | 上移 | · | ✔ | · | · | · | · | ✅ |
+| 71 | `codeblocks.moveProjectDown` | 下移 | · | ✔ | · | · | · | · | ✅ |
+| 72 | `codeblocks.removeProject` | 移除工程 | · | ✔ | · | · | · | · | ✅ |
+| 73 | `codeblocks.closeProject` | 关闭工程 | · | ✔ | · | · | · | ✔ | ✅ |
+| 74 | `codeblocks.saveProject` | 保存工程 | · | ✔ | · | · | · | · | ✅ |
+| 75 | `codeblocks.saveProjectAs` | Code::Blocks: 工程另存为... | · | ✔ | · | · | · | · | ✅ |
+| 76 | `codeblocks.saveWorkspace` | Code::Blocks: 保存工作区 | · | ✔ | · | · | · | · | ✅ |
+| 77 | `codeblocks.saveWorkspaceAs` | Code::Blocks: 工作区另存为... | · | ✔ | · | · | · | · | ✅ |
+| 78 | `codeblocks.closeWorkspace` | Code::Blocks: 关闭工作区 | · | ✔ | · | · | · | · | ✅ |
+| 79 | `codeblocks.openDefaultWorkspace` | Code::Blocks: 打开默认工作区 | · | ✔ | · | · | · | · | ✅ |
+| 80 | `codeblocks.removeFiles` | 移除文件… | · | ✔ | · | · | · | · | ✅ |
+| 81 | `codeblocks.projectTree.expandAll` | 全部展开 | · | ✔ | · | · | · | · | ✅ |
+| 82 | `codeblocks.projectTree.collapseAll` | 全部折叠 | · | ✔ | · | · | · | · | ✅ |
+| 83 | `codeblocks.reloadProject` | Code::Blocks: 从磁盘重新加载工程 | · | ✔ | · | · | · | · | ✅ |
+| 84 | `codeblocks.buildProject` | 构建 | · | ✔ | · | · | · | · | ✅ |
+| 85 | `codeblocks.rebuildProject` | 重新构建 | · | ✔ | · | · | · | · | ✅ |
+| 86 | `codeblocks.cleanProject` | 清理 | · | ✔ | · | · | · | · | ✅ |
+| 87 | `codeblocks.addFile` | 添加文件... | · | ✔ | · | · | · | · | ✅ |
+| 88 | `codeblocks.addFilesRecursively` | 递归添加文件... | · | ✔ | · | · | · | · | ✅ |
+| 89 | `codeblocks.findFile` | 查找文件... | · | ✔ | · | · | · | · | ✅ |
+| 90 | `codeblocks.searchProjectFiles` | 工程搜索：查找工程文件 | · | ✔ | · | · | · | · | ✅ |
+| 91 | `codeblocks.searchInProjectFiles` | 工程搜索：在工程文件中搜索 | · | ✔ | · | · | · | · | ✅ |
+| 92 | `codeblocks.fileProperties` | 属性... | · | ✔ | · | · | · | ✔ | ✅ |
+| 93 | `codeblocks.renameFile` | 重命名文件... | · | ✔ | · | · | · | · | ✅ |
+| 94 | `codeblocks.newVirtualFolder` | 新建虚拟文件夹... | · | ✔ | · | · | · | · | ✅ |
+| 95 | `codeblocks.renameVirtualFolder` | 重命名虚拟文件夹... | · | ✔ | · | · | · | · | ✅ |
+| 96 | `codeblocks.deleteVirtualFolder` | 删除虚拟文件夹 | · | ✔ | · | · | · | · | ✅ |
+| 97 | `codeblocks.removeFile` | 从工程移除文件 | · | ✔ | · | · | · | · | ✅ |
+| 98 | `codeblocks.openContainingFolder` | 打开所在文件夹 | · | ✔ | · | · | · | · | ✅ |
+| 99 | `codeblocks.toggleCompile` | 编译文件 | · | ✔ | · | · | · | · | ✅ |
+| 100 | `codeblocks.toggleLink` | 链接文件 | · | ✔ | · | · | · | · | ✅ |
+| 101 | `codeblocks.compileFile` | 构建文件 | · | ✔ | · | · | ✔ | · | ✅ |
+| 102 | `codeblocks.cleanFile` | 清理文件 | · | ✔ | · | · | · | · | ✅ |
+| 103 | `codeblocks.editFileBuildCommand` | 编辑自定义构建命令... | · | ✔ | · | · | · | · | ✅ |
+| 104 | `codeblocks.nextError` | Code::Blocks: 下一个错误 | · | ✔ | · | · | · | ✔ | ✅ |
+| 105 | `codeblocks.prevError` | Code::Blocks: 上一个错误 | · | · | · | · | · | ✔ | ✅ |
+| 106 | `codeblocks.compileCurrentFile` | Code::Blocks: 编译当前文件 | · | ✔ | · | · | · | ✔ | ✅ |
+| 107 | `codeblocks.clearErrors` | Code::Blocks: 清除全部错误 | · | ✔ | · | · | · | ✔ | ✅ |
+| 108 | `codeblocks.activatePriorProject` | Code::Blocks: 激活上一个工程 | · | ✔ | · | · | · | · | ✅ |
+| 109 | `codeblocks.activateNextProject` | Code::Blocks: 激活下一个工程 | · | ✔ | · | · | · | · | ✅ |
+| 110 | `codeblocks.toggleCategorize` | Code::Blocks: 按文件类型分组显示工程树 | · | ✔ | · | · | · | ✔ | ✅ |
+| 111 | `codeblocks.clearRecentProjects` | Code::Blocks: 清除最近工程 | · | ✔ | · | · | · | · | ✅ |
+| 112 | `codeblocks.projectNotes` | Code::Blocks: 工程备注 | · | ✔ | · | · | · | · | ✅ |
+| 113 | `codeblocks.setProgramArguments` | Code::Blocks: 设置程序参数 | · | ✔ | · | · | · | · | ✅ |
+| 114 | `codeblocks.showGlobalVariables` | Code::Blocks: 显示全局变量 | · | ✔ | · | · | · | ✔ | ✅ |
+| 115 | `codeblocks.backtickCache` | Code::Blocks: 反引号缓存... | · | ✔ | · | · | · | · | ✅ |
+| 116 | `codeblocks.clearBacktickCache` | Code::Blocks: 清除反引号缓存 | · | ✔ | · | · | · | · | ✅ |
+| 117 | `codeblocks.keybindings.check` | Code::Blocks: 检查快捷键冲突 | · | · | · | · | · | ✔ | ✅ |
+| 118 | `codeblocks.keybindings.apply` | Code::Blocks: 应用快捷键 | · | · | · | · | · | ✔ | ✅ |
+| 119 | `codeblocks.keybindings.configure` | Code::Blocks: 配置快捷键... | · | ✔ | · | · | · | · | ✅ |
+| 120 | `codeblocks.keybindings.reset` | Code::Blocks: 重置快捷键 | · | · | · | · | · | ✔ | ✅ |
+| 121 | `codeblocks.keybindings.panel` | Code::Blocks: 快捷键设置 | · | ✔ | · | ✔ | · | ✔ | ✅ |
+| 122 | `codeblocks.keybindings.export` | Code::Blocks: 导出快捷键方案 | · | ✔ | · | · | · | · | ✅ |
+| 123 | `codeblocks.keybindings.import` | Code::Blocks: 导入快捷键方案 | · | ✔ | · | · | · | · | ✅ |
+| 124 | `codeblocks.debug.refreshRegisters` | Code::Blocks: 刷新寄存器 | · | · | · | · | · | ✔ | ✅ |
+| 125 | `codeblocks.debug.sendGdbCommand` | Code::Blocks: 发送 GDB 命令... | · | ✔ | · | · | · | · | ✅ |
+| 126 | `codeblocks.debug.setNextStatement` | Code::Blocks: 设置下一条语句 | · | ✔ | · | · | · | ✔ | ✅ |
+| 127 | `codeblocks.debug.nextInstruction` | Code::Blocks: 单步指令 | · | ✔ | · | · | · | · | ✅ |
+| 128 | `codeblocks.debug.stepIntoInstruction` | Code::Blocks: 单步进入指令 | · | ✔ | · | · | · | · | ✅ |
+| 129 | `codeblocks.debug.examineMemory` | Code::Blocks: 查看内存... | · | ✔ | · | · | · | · | ✅ |
+| 130 | `codeblocks.debug.attachToProcess` | Code::Blocks: 附加到进程... | · | ✔ | · | · | · | · | ✅ |
+| 131 | `codeblocks.debug.detach` | Code::Blocks: 分离调试 | · | ✔ | · | · | · | · | ✅ |
+| 132 | `codeblocks.debug.addSymbolFile` | Code::Blocks: 添加符号文件... | · | ✔ | · | · | · | · | ✅ |
+| 133 | `codeblocks.debug.infoFrame` | Code::Blocks: 调试信息 · 当前栈帧 | · | ✔ | · | · | · | ✔ | ✅ |
+| 134 | `codeblocks.debug.infoSharedLibrary` | Code::Blocks: 调试信息 · 已加载库 | · | ✔ | · | · | · | · | ✅ |
+| 135 | `codeblocks.debug.infoFiles` | Code::Blocks: 调试信息 · 目标与文件 | · | ✔ | · | · | · | ✔ | ✅ |
+| 136 | `codeblocks.debug.infoFloat` | Code::Blocks: 调试信息 · FPU 状态 | · | ✔ | · | · | · | · | ✅ |
+| 137 | `codeblocks.debug.infoSignals` | Code::Blocks: 调试信息 · 信号处理 | · | ✔ | · | · | · | · | ✅ |
+| 138 | `codeblocks.agent.status` | Code::Blocks: Agent 状态 | · | ✔ | · | · | · | · | ✅ |
+| 139 | `codeblocks.agent.installSkill` | Code::Blocks: 安装 Agent Skill… | · | ✔ | · | · | · | · | ✅ |
+| 140 | `codeblocks.agent.history` | Code::Blocks: Agent 变更历史… | ✔ | · | · | · | · | ✔ | ✅ |
+| 141 | `codeblocks.agent.undoLast` | Code::Blocks: 撤销最近一次 Agent 变更 | · | · | · | · | · | ✔ | ✅ |
 
 未覆盖 0 项
 
@@ -242,41 +243,43 @@
 | 59 | `codeblocks.clangd.enabled` |  | ✔ | ✔ | ✔ | · | · | ✔ | ✅ |
 | 60 | `codeblocks.clangd.buildLogDiagnostics` |  | ✔ | ✔ | · | · | · | · | ✅ |
 | 61 | `codeblocks.clangd.restartOnActiveProjectSwitch` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 62 | `codeblocks.clangd.forcedIncludes` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 63 | `codeblocks.clangd.suppressedWarnings` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 64 | `codeblocks.clangd.suppressHeaderDiagnostics` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 65 | `codeblocks.clangd.unusedIncludes` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 66 | `codeblocks.clangd.headerInsertion` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 67 | `codeblocks.clangd.indexBackground` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 68 | `codeblocks.clangd.indexStandardLibrary` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 69 | `codeblocks.clangd.clangTidy` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 70 | `codeblocks.clangd.completionAllScopes` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 71 | `codeblocks.clangd.inlayHints` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 72 | `codeblocks.clangd.documentationCommentFormat` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 73 | `codeblocks.clangd.excludeDirs` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 74 | `codeblocks.clangd.builtinHeaders` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 75 | `codeblocks.clangd.extraConfig` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 76 | `codeblocks.ui.language` |  | ✔ | ✔ | · | · | · | ✔ | ✅ |
-| 77 | `codeblocks.ui.projectToolbar` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 78 | `codeblocks.ui.symbolsView` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 79 | `codeblocks.ui.recentProjectsLimit` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 80 | `codeblocks.ui.findFileOpen` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 81 | `codeblocks.search.scope` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 82 | `codeblocks.search.keepHistory` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 83 | `codeblocks.editor.autoHeaderGuard` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 84 | `codeblocks.editor.headerGuardStyle` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 85 | `codeblocks.editor.tidyCommentWidth` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 86 | `codeblocks.editor.asmHashComment` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 87 | `codeblocks.astyleOptions` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 88 | `codeblocks.todo.keywords` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 89 | `codeblocks.tools` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 90 | `codeblocks.keybindings.cbStyle` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 91 | `codeblocks.keybindings.overrides` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 92 | `codeblocks.agent.enabled` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 93 | `codeblocks.agent.readOnly` |  | ✔ | ✔ | · | · | · | ✔ | ✅ |
-| 94 | `codeblocks.agent.allowScripts` |  | ✔ | ✔ | · | · | · | · | ✅ |
-| 95 | `codeblocks.agent.history.enabled` |  | ✔ | · | · | · | · | · | ✅ |
-| 96 | `codeblocks.agent.history.maxEntries` |  | ✔ | · | · | · | · | · | ✅ |
+| 62 | `codeblocks.clangd.refreshOnExternalChange` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 63 | `codeblocks.clangd.restartOnConfigChange` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 64 | `codeblocks.clangd.forcedIncludes` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 65 | `codeblocks.clangd.suppressedWarnings` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 66 | `codeblocks.clangd.suppressHeaderDiagnostics` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 67 | `codeblocks.clangd.unusedIncludes` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 68 | `codeblocks.clangd.headerInsertion` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 69 | `codeblocks.clangd.indexBackground` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 70 | `codeblocks.clangd.indexStandardLibrary` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 71 | `codeblocks.clangd.clangTidy` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 72 | `codeblocks.clangd.completionAllScopes` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 73 | `codeblocks.clangd.inlayHints` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 74 | `codeblocks.clangd.documentationCommentFormat` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 75 | `codeblocks.clangd.excludeDirs` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 76 | `codeblocks.clangd.builtinHeaders` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 77 | `codeblocks.clangd.extraConfig` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 78 | `codeblocks.ui.language` |  | ✔ | ✔ | · | · | · | ✔ | ✅ |
+| 79 | `codeblocks.ui.projectToolbar` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 80 | `codeblocks.ui.symbolsView` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 81 | `codeblocks.ui.recentProjectsLimit` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 82 | `codeblocks.ui.findFileOpen` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 83 | `codeblocks.search.scope` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 84 | `codeblocks.search.keepHistory` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 85 | `codeblocks.editor.autoHeaderGuard` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 86 | `codeblocks.editor.headerGuardStyle` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 87 | `codeblocks.editor.tidyCommentWidth` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 88 | `codeblocks.editor.asmHashComment` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 89 | `codeblocks.astyleOptions` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 90 | `codeblocks.todo.keywords` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 91 | `codeblocks.tools` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 92 | `codeblocks.keybindings.cbStyle` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 93 | `codeblocks.keybindings.overrides` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 94 | `codeblocks.agent.enabled` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 95 | `codeblocks.agent.readOnly` |  | ✔ | ✔ | · | · | · | ✔ | ✅ |
+| 96 | `codeblocks.agent.allowScripts` |  | ✔ | ✔ | · | · | · | · | ✅ |
+| 97 | `codeblocks.agent.history.enabled` |  | ✔ | · | · | · | · | · | ✅ |
+| 98 | `codeblocks.agent.history.maxEntries` |  | ✔ | · | · | · | · | · | ✅ |
 
 未覆盖 0 项
 

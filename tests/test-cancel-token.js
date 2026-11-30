@@ -52,7 +52,7 @@ check('活动进程下 cancel 不抛异常', killSafe && src3.isCancelled() === 
   const ext = fs.readFileSync(path.resolve(__dirname, '../dist/extension.js'), 'utf8');
   const start = ext.indexOf('function deactivate');
   check('G2-1 dist 含 deactivate 定义', start >= 0);
-  const region = start >= 0 ? ext.slice(start, start + 800) : '';
+  const region = start >= 0 ? ext.slice(start, start + 2000) : '';
   check('G2-2 deactivate 调用 currentBuildCancel?.cancel()', region.includes('currentBuildCancel?.cancel()'));
   const iCancel = region.indexOf('currentBuildCancel?.cancel()');
   const iDispose = region.indexOf('outputChannel.dispose()');

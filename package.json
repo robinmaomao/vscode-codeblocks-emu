@@ -2,7 +2,7 @@
   "name": "originium-ide",
   "displayName": "%extension.displayName%",
   "description": "%extension.description%",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "icon": "resources/icon.png",
   "galleryBanner": {
     "color": "#0F2B5B",
@@ -252,6 +252,11 @@
         "command": "codeblocks.restartClangd",
         "title": "%command.codeblocks.restartClangd.title%",
         "icon": "$(debug-restart)"
+      },
+      {
+        "command": "codeblocks.refreshClangdDiagnostics",
+        "title": "%command.codeblocks.refreshClangdDiagnostics.title%",
+        "icon": "$(refresh)"
       },
       {
         "command": "codeblocks.clangd.applyQueryDriver",
@@ -1286,6 +1291,16 @@
             "type": "boolean",
             "default": true,
             "description": "%configuration.codeblocks.clangd.restartOnActiveProjectSwitch.description%"
+          },
+          "codeblocks.clangd.refreshOnExternalChange": {
+            "type": "boolean",
+            "default": true,
+            "description": "%configuration.codeblocks.clangd.refreshOnExternalChange.description%"
+          },
+          "codeblocks.clangd.restartOnConfigChange": {
+            "type": "boolean",
+            "default": true,
+            "description": "%configuration.codeblocks.clangd.restartOnConfigChange.description%"
           },
           "codeblocks.clangd.forcedIncludes": {
             "type": "array",

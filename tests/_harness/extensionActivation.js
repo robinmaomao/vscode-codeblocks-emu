@@ -97,7 +97,7 @@ async function activate(opts = {}) {
     quickPickPrompts: [], inputBoxPrompts: [], warningButtons: [], openDialogs: [], saveDialogs: [], statusBarMessages: [], treeProviders: [],
   };
   const queues = { quickPick: [], inputBox: [], warning: [], openDialog: [], saveDialog: [] };
-  const events = { createFiles: new EventEmitter(), saveDoc: new EventEmitter(), activeEditor: new EventEmitter() };
+  const events = { createFiles: new EventEmitter(), willSaveDoc: new EventEmitter(), saveDoc: new EventEmitter(), activeEditor: new EventEmitter() };
 
   // ---- 补齐 activate() 所需桩（仅缺失项） ----
   vscode.workspace.textDocuments = [];
@@ -105,6 +105,7 @@ async function activate(opts = {}) {
   vscode.workspace.onDidCreateFiles = (l) => { events.createFiles.listeners.push(l); return new MockDisposable(); };
   vscode.workspace.onDidRenameFiles = () => new MockDisposable();
   vscode.workspace.onDidDeleteFiles = () => new MockDisposable();
+  vscode.workspace.onWillSaveTextDocument = (l) => { events.willSaveDoc.listeners.push(l); return new MockDisposable(); };
   vscode.workspace.onDidSaveTextDocument = (l) => { events.saveDoc.listeners.push(l); return new MockDisposable(); };
   vscode.workspace.workspaceFolders = opts.workspaceFolders ?? [{ uri: Uri.file(tmpDir), name: path.basename(tmpDir), index: 0 }];
   vscode.workspace.getWorkspaceFolder = () => vscode.workspace.workspaceFolders[0];

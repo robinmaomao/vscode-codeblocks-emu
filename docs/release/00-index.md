@@ -44,6 +44,7 @@
 | [0.9.2.md](./0.9.2.md) | 补丁版：0.9.0 合并后九轮复查（目标平台守卫 / `no-build`、构建挂起、调试跨端归一化与断点替换、编辑深拷贝、导出保护、CLI 退出码与 JSON） |
 | [0.9.3.md](./0.9.3.md) | 功能版：Agent Skill、`@codeblocks`、Agent Status、工具确认文案、`agent.allowScripts` 脚本总闸、Agent 文档/recipes |
 | [0.10.0.md](./0.10.0.md) | 功能版：Agent 变更审计与一键撤销（工作区快照 / `audit.jsonl`、`Agent Change History`、`Undo Last Agent Change`、`@codeblocks /history` `/undo`、冲突保护） |
+| [0.10.1.md](./0.10.1.md) | 功能版：clangd 外部改动诊断刷新（外部改写去抖重解析、窗口焦点兜底、`.clangd` / `config.yaml` 变化合并重启、`Refresh clangd Diagnostics`） |
 
 ## 分支预发布版本（branch prerelease）
 
@@ -111,10 +112,10 @@ node tests/contract/gen-release-notes.js --all          # 批量输出
 发布步骤（`gh` 从仓库根执行）：
 
 ```powershell
-node tests/contract/gen-release-notes.js --emit 0.10.0
-gh release create v0.10.0 "release/originium-ide-0.10.0.vsix" `
-  --title "0.10.0" --notes-file ".cb-tools/release-body/0.10.0.md"
-gh release edit v0.10.0 --latest=true
+node tests/contract/gen-release-notes.js --emit 0.10.1
+gh release create v0.10.1 "release/originium-ide-0.10.1.vsix" `
+  --title "0.10.1" --notes-file ".cb-tools/release-body/0.10.1.md"
+gh release edit v0.10.1 --latest=true
 ```
 
 约定：**Release 标题 = 纯版本号**（不带主题、不带英文）；正文一律用 `--notes-file` 传入（避免中文 / 反引号转义）；

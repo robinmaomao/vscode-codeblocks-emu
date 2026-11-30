@@ -3,6 +3,21 @@
 本文件记录**正式版**里程碑；近期 dev 迭代的逐轮发布说明见 [`docs/release/`](./docs/release/)（`0.8.xx-dev.md`），
 `0.8.76`–`0.8.128` 的 dev 说明已合并归档到 [`docs/release/archive/`](./docs/release/archive/)；版本号与维护约定见 [`docs/release/00-index.md`](./docs/release/00-index.md)。
 
+## 0.10.1 — 2026-11-30
+
+> 功能版：clangd 外部改动诊断刷新（外部改写 / 窗口焦点兜底 / 配置变化重启）。
+
+- **外部改动刷新**：工作区 C/C++ 文件 create/change/delete（含 Linux 大小写变体）→ 400ms 去抖 → 向 clangd 发送一次 `textDocument/didSave`，重解析全部已打开文件；不写盘、不重启、不重建索引；本地保存有 2s 宽限，构建中只登记、构建结束补跑。
+- **根因**：clangd 的 `workspace/didChangeWatchedFiles` 不会重跑已打开文件诊断，只有 `onDocumentDidSave` 会 `reparseOpenFilesIfNeeded`；vscode-clangd 也不注册源文件 watcher。
+- **手动命令**：新增 **Code::Blocks: Refresh clangd Diagnostics**（`codeblocks.refreshClangdDiagnostics`），漏事件（`files.watcherExclude` / 网络盘等）时无需重启即可刷新。
+- **焦点兜底**：窗口重新获得焦点时补发一次重解析（10s 节流），覆盖工作区外 SDK 头、网络盘与被 watcher 排除的目录。
+- **配置变化重启**：生成的用户配置实际变化，或工程 `.clangd` / 用户 `config.yaml` 被外部编辑 → 合并重启 clangd（`restartOnConfigChange`，默认开；启动恢复期间跳过）；扩展自身写入有 2s 宽限。
+- **加固**：watcher 按 clangd 安装状态/开关动态创建销毁；同步抛错与异步拒绝均被捕获并留痕；刷新判定改用 `workspace.textDocuments`。
+- **设置**：新增 `codeblocks.clangd.refreshOnExternalChange`、`codeblocks.clangd.restartOnConfigChange`（默认均 `true`）。
+- **限制**：clangd 后台索引仍不监听外部改动（诊断会刷新，跳转/符号可能陈旧直到重启）；工作区之外的 `.clangd` 不在 watcher 覆盖范围。
+- 验证：契约 **3/3**（44 + 6 + 789）、无头 **TOTAL=238 / FAIL=0 / SKIP=1**、宿主 **40/40**、打包冒烟通过；新增 `test-clangd-external-refresh` **54** 断言。
+- 清单：命令 141 / 设置 98 / 视图 6 / 键位 34 / LM Tools 11 / MCP provider 1 / chat participant 1 / chat skill 1。
+
 ## 0.10.0 — 2026-11-26
 
 > 功能版：Agent 变更审计与一键撤销（本地历史 / 字节级快照 / 冲突保护）。
