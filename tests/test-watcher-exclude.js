@@ -12,7 +12,7 @@ function check(name, cond, got, want) {
   else { fail++; console.log(`FAIL ${name}  got=${JSON.stringify(got)}${want !== undefined ? ' want=' + JSON.stringify(want) : ''}`); }
 }
 
-const { collectOutputDirs, excludeGlobsFor, mergeExcludePatterns } = require('../dist/build/watcherExclude.js');
+const { collectOutputDirs, excludeGlobsFor, mergeExcludePatterns, asExcludePatterns, isLegacyAutoGlob, pairedLegacySearchGlobs, removeExcludePatterns } = require('../dist/build/watcherExclude.js');
 const { ProjectParser } = require('../dist/model/parser.js');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-excl-'));
@@ -140,19 +140,78 @@ check('B4 空串不产生 glob', excludeGlobsFor('').length === 0, excludeGlobsF
     JSON.stringify(fallback) === JSON.stringify(['Output', 'obj', 'bin', '.objs', '.deps']), fallback);
 }
 
+// ---------- D2. 旧写入形状判定（迁移清理只删这些） ----------
+// 现场用户设置里旧版本写入的 7 条真实条目（两个设置逐条成对）：
+for (const g of [
+  '**/Output/obj/**', '**/.deps/**', '**/Output/bin/**',
+  '**/obj/Debug/**', '**/bin/Debug/**', '**/obj/Release/**', '**/bin/Release/**',
+]) {
+  check(`D2a 旧版生成物被识别：${g}`, isLegacyAutoGlob(g) === true, isLegacyAutoGlob(g));
+}
+{
+  // 绝对路径（跨盘 / 宏展开后的工程外目录）
+  check('D2b 绝对盘符 glob 被识别', isLegacyAutoGlob('D:/sdk/Output/bin/**') === true, null);
+  check('D2c POSIX 绝对 glob 被识别', isLegacyAutoGlob('/home/u/p/Output/obj/**') === true, null);
+  // 用户常见手写排除项：形状相同但必须保留
+  for (const g of ['**/node_modules/**', '**/dist/**', '**/build/**', '**/out/**', '**/coverage/**', '**/.git/**', '**/target/**']) {
+    check(`D2d 用户手写排除项不误删：${g}`, isLegacyAutoGlob(g) === false, isLegacyAutoGlob(g));
+  }
+  // 其它形状（含通配段 / 非目录 / 具体文件 / 相对具体路径）
+  for (const g of ['**/*.txt', '**/Output/obj', 'Output/obj/**', '**/src/**', '**/obj/*/x/**', '**/a/{b,c}/**', '', '**/**']) {
+    check(`D2e 非生成物形状返回 false：${JSON.stringify(g)}`, isLegacyAutoGlob(g) === false, isLegacyAutoGlob(g));
+  }
+}
+// 成对识别：旧版把同一批 glob 同时写进 search 与 watcher
+{
+  const watcher = { '**/Output/bin/**': true, '**/obj/Debug/**': true, '**/node_modules/**': true };
+  const search = { '**/Output/bin/**': true, '**/obj/Debug/**': false, '**/node_modules/**': true, '**/only-search/**': true };
+  const paired = pairedLegacySearchGlobs(search, watcher);
+  check('D3a 只返回成对且为 true 的条目', JSON.stringify(paired) === JSON.stringify(['**/Output/bin/**']), paired);
+  check('D3b 单边（仅 search）不算', !paired.includes('**/only-search/**'), paired);
+  check('D3c 值为 false 不算', !paired.includes('**/obj/Debug/**'), paired);
+  check('D3d 用户常见目录被拒绝名单挡掉', !paired.includes('**/node_modules/**'), paired);
+  check('D3e 缺 watcher 时返回空', pairedLegacySearchGlobs(search, undefined).length === 0, null);
+  check('D3f 非对象值按无配置处理', pairedLegacySearchGlobs('x', watcher).length === 0, null);
+}
+// 删除语义：只删 true、纯函数、删空 → undefined
+{
+  const existing = { '**/Output/bin/**': true, '**/node_modules/**': true, '**/keep/**': false };
+  const r = removeExcludePatterns(existing, ['**/Output/bin/**', '**/keep/**', '**/missing/**']);
+  check('D4a 只删除值为 true 的键', JSON.stringify(r.removed) === JSON.stringify(['**/Output/bin/**']), r.removed);
+  check('D4b 其它键（含 false 的用户配置）保留',
+    r.value['**/node_modules/**'] === true && r.value['**/keep/**'] === false && r.value['**/Output/bin/**'] === undefined, r.value);
+  check('D4c 源对象未被修改', existing['**/Output/bin/**'] === true, existing);
+  const emptied = removeExcludePatterns({ '**/a/**': true }, ['**/a/**']);
+  check('D4d 删空 → value 为 undefined（调用方据此删设置键）', emptied.value === undefined, emptied.value);
+  check('D4e 无可删项 → value 原样返回', removeExcludePatterns({ '**/a/**': true }, ['**/b/**']).value['**/a/**'] === true, null);
+  check('D4f 非对象输入按无配置处理', removeExcludePatterns('x', ['**/a/**']).removed.length === 0, null);
+}
+{
+  check('D5a asExcludePatterns 接受普通对象', !!asExcludePatterns({ a: true }), null);
+  check('D5b asExcludePatterns 拒绝字符串/数组/null', asExcludePatterns('x') === undefined && asExcludePatterns(['a']) === undefined && asExcludePatterns(null) === undefined, null);
+}
+
 // ---------- E. 命令接线（`codeblocks.excludeBuildOutputs` 一键写入排除项） ----------
 {
   const extJs = fs.readFileSync(path.join(__dirname, '..', 'dist', 'extension.js'), 'utf8');
   check('E1 命令 codeblocks.excludeBuildOutputs 已注册', extJs.includes('codeblocks.excludeBuildOutputs'), null);
   check('E2 接线到 mergeExcludePatterns / collectOutputDirs', extJs.includes('mergeExcludePatterns') && extJs.includes('collectOutputDirs'), null);
-  check('E3 同时写 files.watcherExclude 与 search.exclude',
-    extJs.includes('files.watcherExclude') && extJs.includes('search.exclude'), null);
+  check('E3 监视排除写 files.watcherExclude', extJs.includes('files.watcherExclude'), null);
   // 用户明确要求：排除项写入**用户设置**，不得再往工作区 `.vscode/settings.json`（公共区）里写
   check('E3a 排除项写入用户设置（ConfigurationTarget.Global）',
-    /applyBuildOutputExcludes[\s\S]{0,2500}ConfigurationTarget\.Global/.test(extJs), null);
+    /applyWatcherExcludes[\s\S]{0,2500}ConfigurationTarget\.Global/.test(extJs), null);
   check('E3b 迁移：清理工作区里旧版本写入的同名条目（ConfigurationTarget.Workspace 仅用于删除）',
-    /Removed \{0\} build-output exclusion|workspaceValue/.test(extJs), null);
-  check('E3c 不再把合并结果整体写回工作区', !/mergeExcludePatterns\(inspectObj\('files\.watcherExclude'\)\)[\s\S]{0,400}ConfigurationTarget\.Workspace/.test(extJs), null);
+    /workspaceValue/.test(extJs), null);
+  // 核心回归：**绝不自动写 search.exclude**
+  // 旧版把 `**/Output/bin/**` 写进用户级 search.exclude，导致所有工作区都搜不到 Output/bin/map.txt。
+  check('E3c 已移除双键写入（EXCLUDE_SETTING_KEYS 不再存在）', !extJs.includes('EXCLUDE_SETTING_KEYS'), null);
+  check('E3d applyBuildOutputExcludes 已改名/移除（只剩 applyWatcherExcludes）',
+    !extJs.includes('applyBuildOutputExcludes') && extJs.includes('applyWatcherExcludes'), null);
+  // search.exclude 只允许出现在清理/诊断路径：mergeExcludePatterns 合并结果写进 search.exclude 视为回归
+  check('E3e 不再向 search.exclude 追加条目（合并结果只写 watcher）',
+    !/mergeExcludePatterns\([\s\S]{0,400}SEARCH_EXCLUDE_KEY/.test(extJs), null);
+  check('E3f search.exclude 只在 removeExcludePatterns / 撤销路径出现',
+    /removeExcludePatterns/.test(extJs) && /restoreExcludeRemovals/.test(extJs), null);
   // 构建前自动排除（build() 入口调用 autoExcludeBuildOutputs）：否则构建写出的目标文件
   // 会让 VS Code 反复全工作区枚举（实测 rg 峰值 281）
   check('E4 构建入口自动排除产物目录（autoExcludeBuildOutputs）',
@@ -170,6 +229,18 @@ check('B4 空串不产生 glob', excludeGlobsFor('').length === 0, excludeGlobsF
   // 打开工程时静默预排除：历史产物目录里的 .o 会在启动扫描/下次构建时触发枚举
   check('E7 打开工程即静默预排除（notify:false 分支）',
     /autoExcludeBuildOutputs\(\{ notify: false \}\)/.test(extJs) && extJs.includes('opts?.notify === false'), null);
+  // 一次性迁移：旧版写进 search.exclude 的条目必须被清理，且可撤销
+  check('E8 清理旧版 search.exclude 条目（成对识别 + 撤销 + 一次性通知门控）',
+    /runSearchExcludeCleanup/.test(extJs)
+    && /codeblocks\.searchExcludeLegacyCleanup\.v1/.test(extJs)
+    && /restoreExcludeRemovals/.test(extJs), null);
+  // 关键时序：工程检测可能弹出多选框并 await 用户输入，所以成对识别必须在它**之前**跑；
+  // 工程打开后再补一轮（精确 glob）且静默。
+  check('E8b 工程打开前先跑一轮（不等用户点工程多选）',
+    /void runSearchExcludeCleanup\(\);\s*\n\s*\/\/[^\n]*\n?\s*await restorePersistedProjects\(\)/.test(extJs), null);
+  check('E8c 工程打开后补一轮且静默（notify:false）',
+    /autoDetectAndOpenProject\(true\)[\s\S]{0,400}runSearchExcludeCleanup\(\{ notify: false \}\)/.test(extJs), null);
+  check('E9 诊断命令 codeblocks.checkSearchExclusions 已注册', extJs.includes('codeblocks.checkSearchExclusions'), null);
 }
 
 fs.rmSync(dir, { recursive: true, force: true });

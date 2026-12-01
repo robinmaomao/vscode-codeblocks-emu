@@ -1,7 +1,7 @@
 # 遗留问题决策清单
 
 > 汇总历次核查报告的待确认项与处置结论；已实施项保留编号便于追溯。
-> 整理：2026-09-30（基线 0.8.119-dev）｜ 最近复核：2026-11-30（0.10.1，clangd 外部改动刷新）。
+> 整理：2026-09-30（基线 0.8.119-dev）｜ 最近复核：2026-12-01（0.10.2，内置搜索排除项修复）。
 > 状态约定：`☐ 待确认` ｜ `◐ 已确认待实施` ｜ `✔ 已实施` ｜ `✖ 不实施` ｜ `▣ 记录`（维持现状，无需动作）。
 > 功能级待办（A–E 组）见 [未实现功能待办](./backlog.md)；逐版本明细见 [release/](../release/)。
 
@@ -79,6 +79,7 @@
 | D-19 | 重复 `<ExtraCommands>` 时 pre/post 命令静默丢失 | `parseExtraCommands` 入口展开数组后逐个解析 | ✔ 0.8.129-dev |
 | D-20 | `compilerPrograms` 为全局且无 compiler-id 归属，交叉编译器会污染 `compiler="gcc"` 工程 | 设置改为按编译器 id 分组；解析/迁移/写入集中到 `src/compiler/compilerPrograms.ts` | ✔ 0.8.129-dev |
 | D-21 | 外部改写工作区文件后，已打开文件的 clangd 诊断不刷新 | 工作区 C/C++ watcher → 一次 `textDocument/didSave`（不重启、不重建索引）；`.clangd` / 用户 `config.yaml` 变化合并重启（`restartOnConfigChange`）；焦点 10s 兜底；构建中只登记；失败路径不抛未处理拒绝 | ✔ 0.10.1 |
+| D-22 | 内置搜索搜不到产物目录里的文件（如 `Output/bin/map.txt`、生成头文件）：自动排除把 glob 成对写进用户级 `search.exclude`，污染所有工作区 | 产物排除**只写 `files.watcherExclude`**（搜索排除对监视器与 `workspace.findFiles` 均无效，rg 风暴防护不受影响）；旧版写入的 `search.exclude` 条目靠「与 watcher 同作用域成对 + 形状匹配」一次性清理（可撤销、`globalState` 门控、只删不加）；新增 `codeblocks.checkSearchExclusions` 诊断命令 | ✔ 0.10.2 |
 | C-01 | 适配器未消费 launch 的 `stopOnEntry`（无首停） | 入口临时断点：`main` → `WinMain` → `wWinMain`，兜底程序入口地址（可重定位镜像跳过）；命中映射 `stopped(reason=entry)` | ✔ 0.8.129-dev |
 
 ## 2. 决策记录

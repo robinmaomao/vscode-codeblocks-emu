@@ -106,7 +106,7 @@ function rawProjectTitle(project: Project): string {
 /**
  * 工程显示名：
  *  - 默认用 .cbp 的 title；
- *  - 多个工程 title 相同（如 earphone/app.cbp 与 esop8/app.cbp 的 title 都是 app）时，
+ *  - 多个工程 title 相同（如 proj-a/app.cbp 与 proj-b/app.cbp 的 title 都是 app）时，
  *    改用 .cbp 所在目录名区分，否则搜索结果会合并出两个都叫 app 的分组。
  */
 export function projectDisplayTitle(projects: Project[], project: Project): string {

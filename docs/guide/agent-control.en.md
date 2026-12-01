@@ -1,6 +1,6 @@
 # Agent Control (Copilot / MCP / CLI)
 
-> Version: **0.10.1** | Requires VS Code **1.102.0+**
+> Version: **0.10.2** | Requires VS Code **1.102.0+**
 >
 > This page explains how AI agents (GitHub Copilot Chat agent mode) and any MCP client or shell
 > can fully control Code::Blocks projects through this extension: read/edit `.cbp`, build, rebuild,
@@ -196,14 +196,14 @@ Installed extension directory (Windows):
 
 ```powershell
 # Version must match the installed extension
-$ext = "$env:USERPROFILE\.vscode\extensions\robinmaomao.originium-ide-0.10.1"
+$ext = "$env:USERPROFILE\.vscode\extensions\robinmaomao.originium-ide-0.10.2"
 node "$ext\bundle\cb-cli.js" --help
 ```
 
 macOS / Linux:
 
 ```bash
-ext="$HOME/.vscode/extensions/robinmaomao.originium-ide-0.10.1"
+ext="$HOME/.vscode/extensions/robinmaomao.originium-ide-0.10.2"
 node "$ext/bundle/cb-cli.js" --help
 ```
 
@@ -253,14 +253,14 @@ the tools become available in Chat.
     "codeblocks": {
       "type": "stdio",
       "command": "node",
-      "args": ["C:/Users/<you>/.vscode/extensions/robinmaomao.originium-ide-0.10.1/bundle/cb-mcp.js"]
+      "args": ["C:/Users/<you>/.vscode/extensions/robinmaomao.originium-ide-0.10.2/bundle/cb-mcp.js"]
     }
   }
 }
 ```
 
 > On Windows use forward slashes or escaped backslashes. Set `cwd` to the project/workspace directory.
-> On macOS/Linux use `~/.vscode/extensions/robinmaomao.originium-ide-0.10.1/bundle/cb-mcp.js`.
+> On macOS/Linux use `~/.vscode/extensions/robinmaomao.originium-ide-0.10.2/bundle/cb-mcp.js`.
 
 > Launch external clients **from the project directory** (or set their cwd to it), otherwise only the
 > user-level `codeblocks.agent.*` settings are visible. A standalone process also cannot query VS Code's

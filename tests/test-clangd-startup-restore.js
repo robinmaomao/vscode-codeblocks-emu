@@ -76,8 +76,8 @@ async function runPhaseA(root) {
   const { activate } = require('./_harness/extensionActivation');
   const fakeClangd = path.join(root, 'clangd-fake.exe');
   if (!fs.existsSync(fakeClangd)) fs.writeFileSync(fakeClangd, 'x', 'utf-8');
-  const cbp1 = writeCbp(path.join(root, 'projects', 'earphone'), 'app');
-  const cbp2 = writeCbp(path.join(root, 'projects', 'esop8'), 'app');
+  const cbp1 = writeCbp(path.join(root, 'projects', 'proj-a'), 'app');
+  const cbp2 = writeCbp(path.join(root, 'projects', 'proj-b'), 'app');
 
   const app = await activate({
     tmpDir: root,
@@ -96,7 +96,7 @@ async function runPhaseA(root) {
     const db = findDb(app.ctx);
     if (!db) return false;
     const text = fs.readFileSync(db, 'utf-8');
-    return text.includes('earphone') && text.includes('esop8');
+    return text.includes('proj-a') && text.includes('proj-b');
   });
   check('[A] 两个工程都进了编译数据库', dbReady, findDb(app.ctx));
 

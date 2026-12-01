@@ -3,6 +3,18 @@
 本文件记录**正式版**里程碑；近期 dev 迭代的逐轮发布说明见 [`docs/release/`](./docs/release/)（`0.8.xx-dev.md`），
 `0.8.76`–`0.8.128` 的 dev 说明已合并归档到 [`docs/release/archive/`](./docs/release/archive/)；版本号与维护约定见 [`docs/release/00-index.md`](./docs/release/00-index.md)。
 
+## 0.10.2 — 2026-12-01
+
+> 修复版：内置搜索不再被自动写入的构建产物排除项隐藏（`search.exclude` 只删不加）。
+
+- **修复（内置搜索搜不到构建产物）**：`autoExcludeBuildOutputs` 曾把产物 glob（`**/Output/bin/**`、`**/obj/Debug/**`、`**/.deps/**` …）**成对**写进**用户级** `search.exclude`，于是**所有工作区**的固件目录（如链接器生成的 `map.txt`、`res.h` / `xcfg.h` 等生成头文件）都被内置搜索隐藏。搜索排除对文件监视器与 `workspace.findFiles` 都没有作用，构建期防护完全来自 `files.watcherExclude`，因此现在**只写 `files.watcherExclude`、绝不写 `search.exclude`**（构建期监视防护与 rg 风暴修复保持不变）。
+- **修复（旧数据迁移）**：升级后自动清理旧版写进 `search.exclude` 的条目（同一作用域内与 `files.watcherExclude` 成对且形状匹配的旧生成物），静默执行并给一次可「撤销」的通知；`globalState` 门控只跑一次。工程检测前后各跑一轮（先靠成对识别，再按已打开工程的精确 glob），单边存在或形状不匹配的条目一律保留。
+- **新增命令**：`Code::Blocks: 检查搜索排除项`（`codeblocks.checkSearchExclusions`，共 **142** 个命令）—— 按作用域列出 `search.exclude` 条目、标出疑似旧版自动生成项并可一键移除（不动 `files.watcherExclude`）。
+- **文案/文档**：`codeblocks.excludeBuildOutputs` 更名为「从文件监听中排除构建产物」，设置 `codeblocks.build.autoExcludeOutputs` 描述同步说明「绝不写 `search.exclude`」；FAQ 新增「内置搜索搜不到 `map.txt`」排查条目。
+- **未改变**：`files.watcherExclude` 的产物宽 glob、7 个构建/清理入口的自动排除、`PROJECT_SCAN_EXCLUDE` 与 Project Search 视图行为全部保持原样。
+- 验证：契约 **3/3**（44 + 6 + 795）、无头 **TOTAL=239 / FAIL=0 / SKIP=1**、打包冒烟通过；新增 `test-search-exclude-migration` **11** 断言，`test-watcher-exclude` 增至 **80** 断言。
+- 清单：命令 142 / 设置 99 / 视图 6 / 键位 34 / LM Tools 11 / MCP provider 1 / chat participant 1 / chat skill 1。
+
 ## 0.10.1 — 2026-11-30
 
 > 功能版：clangd 外部改动诊断刷新（外部改写 / 窗口焦点兜底 / 配置变化重启）。
@@ -322,7 +334,7 @@
 - 验证：`test-script-runner-exit.js` **62 pass / 0 fail**（新增 4 断言）；`npm test` **TOTAL=187 FAIL=0 SKIP=1**。
 
 - **新视图**：侧边栏 **Project Search**（`codeblocks.search`），只搜索已打开 `.cbp` 工程中列出的文件；不调用 `workspace.findFiles`、不创建 watcher/ripgrep，内置搜索与 `search.exclude` 保持原样。
-- **界面**：对齐 VS Code 内置搜索——`--vscode-font-size` + 22px 行高、内联 codicon SVG 图标、`Aa` / `.*` / 清除按钮内嵌搜索框，状态行右侧为刷新 / 全部展开 / 全部折叠工具条；结果按「工程 → 文件 → 匹配」分组，工程头吸顶且显示计数与活动工程标记；匹配文本使用高对比橙色背景（不依赖主题的 `editor.findMatchHighlightBackground`，避免暗色主题下几乎看不见）；多个工程的 `.cbp` `title` 相同（如 `earphone/app.cbp` 与 `esop8/app.cbp` 都叫 `app`）时，分组名改用父目录名区分。
+- **界面**：对齐 VS Code 内置搜索——`--vscode-font-size` + 22px 行高、内联 codicon SVG 图标、`Aa` / `.*` / 清除按钮内嵌搜索框，状态行右侧为刷新 / 全部展开 / 全部折叠工具条；结果按「工程 → 文件 → 匹配」分组，工程头吸顶且显示计数与活动工程标记；匹配文本使用高对比橙色背景（不依赖主题的 `editor.findMatchHighlightBackground`，避免暗色主题下几乎看不见）；多个工程的 `.cbp` `title` 相同（如 `proj-a/app.cbp` 与 `proj-b/app.cbp` 都叫 `app`）时，分组名改用父目录名区分。
 - **文件模式**：内存排序（活动工程优先、跨工程去重、空查询浏览全部，Top 500）；输入即搜，单击打开、行尾定位按钮在工程树定位；文件行显示语言图标（`.c` 蓝色 C、`.h` 紫色 C（VS Code Explorer 的 Seti 图标字体））+ 文件名 + 目录。
 - **内容模式**：worker_threads 隔离扫描（单飞、可取消、20s 总超时 + 5s 无进度终止、失败回退宿主内字面量扫描）；UTF-8/GBK/UTF-16 BOM、二进制/4MB 跳过、32MB 字节预算 LRU、脏编辑器文本优先；工程头与文件行均可折叠并显示匹配数徽标，点击精确跳转并选中匹配文本。
 - **全字匹配**：搜索框新增 `Ab`（Match whole word）按钮，内容搜索只命中完整单词（仅作用于字面量）；`Ab` 状态随视图持久化，也写入搜索历史并在恢复历史时一并还原。

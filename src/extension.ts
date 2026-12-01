@@ -87,7 +87,7 @@ import { OutputParser } from './build/outputParser';
 import { isCompilerUsable, renderInvalidCompilerMessage, renderTriedCompilerPaths, triedCompilerPaths } from './build/invalidCompiler';
 import { collectClangdEntries, writeClangdDatabase, CompileCommandEntry } from './build/compileCommands';
 import { DiagnosticPublisher } from './build/diagnosticPublisher';
-import { collectOutputDirs, excludeGlobsFor, mergeExcludePatterns } from './build/watcherExclude';
+import { asExcludePatterns, collectOutputDirs, excludeGlobsFor, isLegacyAutoGlob, mergeExcludePatterns, pairedLegacySearchGlobs, removeExcludePatterns } from './build/watcherExclude';
 import { detectClangd, queryCompilerSystemIncludes, queryCompilerTarget, resolveCompilerProgram, updateClangdUserConfig, clangdUserConfigPath, clearClangdDetectionCache, extraConfigWarnings, findStaleClangdFragments, listManagedFragments, cleanStaleClangdFragments, readClangdUserConfigText, preferClangdSource } from './tools/clangd';
 import { ClangdInactiveRegionsWatcher } from './tools/clangdInactiveRegions';
 import {
@@ -2941,13 +2941,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand('codeblocks.excludeBuildOutputs', async () => {
       await excludeBuildOutputsFromWatch();
     }),
+    // 诊断/修复入口：列出疑似旧版自动写入的 search.exclude 条目并可一键移除
+    vscode.commands.registerCommand('codeblocks.checkSearchExclusions', async () => {
+      await checkSearchExclusions();
+    }),
   );
+
+  // 旧版本把构建产物 glob 成对写进用户级 search.exclude，导致内置搜索搜不到
+  // Output/bin/map.txt 这类文件。先跑一轮：旧版总是成对写入，成对识别不依赖工程模型，
+  // 因此不必等下面（可能弹出的）工程多选对话框。
+  void runSearchExcludeCleanup();
 
   // 恢复上次会话打开的项目（.workspace 或项目列表）
   await restorePersistedProjects();
 
   // 自动检测并打开工作区中的 .cbp
   await autoDetectAndOpenProject(true);
+
+  // 工程打开后再补一轮（静默）：按「当前打开工程的精确 glob」清理旧版本写入的条目
+  void runSearchExcludeCleanup({ notify: false });
 
   // 监听工作区文件夹变化，重新检测（工作区根变化才需要全量扫描）
   context.subscriptions.push(
@@ -3195,65 +3207,247 @@ function commonParentDir(dirs: string[]): string {
   return first.slice(0, i).join(path.sep) || path.parse(dirs[0]).root;
 }
 
-/** 需要写入排除项的设置键（对象型设置，按 key 合并） */
-const EXCLUDE_SETTING_KEYS = ['files.watcherExclude', 'search.exclude'] as const;
+/**
+ * 排除项写入目标：**只有文件监视器**（`files.watcherExclude`）。
+ *
+ * `search.exclude` 不参与监视器，也不参与 `workspace.findFiles`（扩展自己传 exclude），
+ * 因此写它没有任何性能收益，只有副作用：用户级 glob 会把**所有工作区**里同名目录中的文件
+ * （`Output/bin/map.txt`、生成的 `xcfg.h` 等）从内置搜索中隐藏。
+ * 本文件里 `SEARCH_EXCLUDE_KEY` 只出现在**清理/诊断**路径，绝不追加条目。
+ */
+const WATCHER_EXCLUDE_KEY = 'files.watcherExclude';
+const SEARCH_EXCLUDE_KEY = 'search.exclude';
+
+/** 一次清理动作（撤销时需要知道键原本在哪个作用域） */
+interface ExcludeRemoval {
+  target: vscode.ConfigurationTarget;
+  scope: string;
+  keys: string[];
+}
+
+function excludeScopeLabel(target: vscode.ConfigurationTarget): string {
+  return target === vscode.ConfigurationTarget.Global
+    ? i18n.t('User settings')
+    : i18n.t('Workspace settings');
+}
 
 /**
- * 把产物目录排除项写入**用户设置**（`ConfigurationTarget.Global`），不再写入工作区
- * `.vscode/settings.json`。
+ * 把产物目录排除项写进**用户设置**的 `files.watcherExclude`（`ConfigurationTarget.Global`），
+ * 不写工作区 `.vscode/settings.json`，**也不写 `search.exclude`**。
  *
  * 为什么放用户级：这些 glob 是「本机对构建产物的通用防御」，与具体工程内容无关；
  * 写进工作区会把它们提交到仓库（公共区），影响同一工程的其它人，也会在
  * `.vscode/settings.json` 里与用户自己的条目混在一起难以分辨。
  *
- * 同时清理旧版本写进工作区的同名条目（仅限值为 `true` 且键完全一致的项），
- * 让升级后的仓库不再残留产物排除项；用户自己添加的其它条目原样保留。
+ * 为什么不再写 `search.exclude`：构建期风暴来自文件监视器（写文件 → VS Code 重新枚举工作区），
+ * `search.exclude` 既不影响监视器也不影响 `workspace.findFiles`。写它只会把产物目录
+ * 从**所有工作区**的内置搜索里藏起来（例如把 Output/bin 整棵排除，连 map.txt 一起），
+ * 用户搜不到自己的 `.map` / 生成头文件，而性能一点没变好。
  *
- * @returns added = 本次新增到用户设置的 glob（已按 key 去重）；removed = 从工作区清掉的条目
+ * 同时清理旧版本写进工作区的同名条目（仅限值为 `true` 且键完全一致的项）。
+ *
+ * @returns added = 本次新增到用户设置的 glob；removed = 从工作区清掉的条目
  */
-async function applyBuildOutputExcludes(globs: readonly string[]): Promise<{ added: string[]; removed: string[] }> {
+async function applyWatcherExcludes(globs: readonly string[]): Promise<{ added: string[]; removed: string[] }> {
   const cfg = vscode.workspace.getConfiguration();
   const added = new Set<string>();
   const removed: string[] = [];
-  for (const key of EXCLUDE_SETTING_KEYS) {
-    const inspected = cfg.inspect<Record<string, unknown>>(key);
-    const merged = mergeExcludePatterns(inspected?.globalValue ?? undefined, globs);
-    if (merged.added.length) {
-      await cfg.update(key, merged.value, vscode.ConfigurationTarget.Global);
-      for (const g of merged.added) added.add(g);
-    }
-    // 迁移：清掉旧版本写进工作区（公共区）的同名条目；其它键（用户自己的）不动
-    const wsRaw = inspected?.workspaceValue;
-    const wsValue = wsRaw && typeof wsRaw === 'object' && !Array.isArray(wsRaw)
-      ? wsRaw as Record<string, unknown>
-      : undefined;
-    if (wsValue) {
+  const inspected = cfg.inspect<Record<string, unknown>>(WATCHER_EXCLUDE_KEY);
+  const merged = mergeExcludePatterns(inspected?.globalValue ?? undefined, globs);
+  if (merged.added.length) {
+    await cfg.update(WATCHER_EXCLUDE_KEY, merged.value, vscode.ConfigurationTarget.Global);
+    for (const g of merged.added) added.add(g);
+  }
+  // 迁移：清掉旧版本写进工作区（公共区）的同名条目；其它键（用户自己的）不动
+  const wsValue = asExcludePatterns(inspected?.workspaceValue);
+  if (wsValue) {
+    const gone = globs.filter((g) => wsValue[g] === true);
+    if (gone.length) {
       const next: Record<string, unknown> = { ...wsValue };
-      const gone: string[] = [];
-      for (const g of globs) {
-        if (next[g] === true) {
-          delete next[g];
-          gone.push(g);
-        }
-      }
-      if (gone.length) {
-        // 空对象 → 传 undefined 直接删除该设置键（避免留下 "files.watcherExclude": {}）
-        await cfg.update(key, Object.keys(next).length ? next : undefined, vscode.ConfigurationTarget.Workspace);
-        removed.push(...gone.map((g) => `${key}: ${g}`));
-      }
+      for (const g of gone) delete next[g];
+      // 空对象 → 传 undefined 直接删除该设置键（避免留下 "files.watcherExclude": {}）
+      await cfg.update(WATCHER_EXCLUDE_KEY, Object.keys(next).length ? next : undefined, vscode.ConfigurationTarget.Workspace);
+      removed.push(...gone);
     }
   }
   return { added: [...added], removed };
 }
 
 /**
- * 构建前**自动**把产物目录写入用户设置的 `files.watcherExclude` / `search.exclude`
+ * 清理旧版本自动写进 `search.exclude` 的产物排除项（**只删不加**）。
+ *
+ * 候选来源（同一作用域内，精确匹配）：
+ *  1. 当前打开工程会生成的旧 glob（`collectOutputDirs` + `excludeGlobsFor`，与旧版写入完全一致）；
+ *  2. 「`search.exclude` 与 `files.watcherExclude` 在同一作用域都为 `true`」且形状属于旧生成物的键
+ *     （`pairedLegacySearchGlobs`：旧版总是成对写入，成对是强信号）。
+ *
+ * 用户自己写的条目（单边存在、或形状不匹配）一律保留。无候选时零写入 ⇒ 幂等、可反复调用。
+ * 只动 `search.exclude`：`files.watcherExclude` 里的宽 glob 是构建期防护，必须保留。
+ */
+async function cleanupLegacySearchExcludes(): Promise<ExcludeRemoval[]> {
+  const cfg = vscode.workspace.getConfiguration();
+  const projectGlobs = openProjects.length
+    ? collectOutputDirs(openProjects).flatMap((d) => excludeGlobsFor(d))
+    : [];
+  const searchInsp = cfg.inspect<Record<string, unknown>>(SEARCH_EXCLUDE_KEY);
+  const watcherInsp = cfg.inspect<Record<string, unknown>>(WATCHER_EXCLUDE_KEY);
+  const scopes: Array<{ target: vscode.ConfigurationTarget; search: unknown; watcher: unknown }> = [
+    { target: vscode.ConfigurationTarget.Global, search: searchInsp?.globalValue, watcher: watcherInsp?.globalValue },
+    { target: vscode.ConfigurationTarget.Workspace, search: searchInsp?.workspaceValue, watcher: watcherInsp?.workspaceValue },
+  ];
+  const removals: ExcludeRemoval[] = [];
+  for (const scope of scopes) {
+    const searchValue = asExcludePatterns(scope.search);
+    if (!searchValue) continue;
+    const candidates = new Set<string>(projectGlobs.filter((g) => searchValue[g] === true));
+    for (const g of pairedLegacySearchGlobs(searchValue, asExcludePatterns(scope.watcher))) candidates.add(g);
+    if (candidates.size === 0) continue;
+    const { value, removed } = removeExcludePatterns(searchValue, [...candidates]);
+    if (removed.length === 0) continue;
+    await cfg.update(SEARCH_EXCLUDE_KEY, value, scope.target);
+    removals.push({ target: scope.target, scope: excludeScopeLabel(scope.target), keys: removed });
+  }
+  return removals;
+}
+
+/** 撤销一次清理：把键按原作用域写回（通知里的「撤销」按钮） */
+async function restoreExcludeRemovals(removals: readonly ExcludeRemoval[]): Promise<void> {
+  const cfg = vscode.workspace.getConfiguration();
+  for (const { target, keys } of removals) {
+    const inspected = cfg.inspect<Record<string, unknown>>(SEARCH_EXCLUDE_KEY);
+    const current = target === vscode.ConfigurationTarget.Global ? inspected?.globalValue : inspected?.workspaceValue;
+    const merged = mergeExcludePatterns(current ?? undefined, keys);
+    await cfg.update(SEARCH_EXCLUDE_KEY, merged.value, target);
+  }
+}
+
+/** 一次性迁移门控（globalState）：跑过一次就不再打扰 */
+const SEARCH_EXCLUDE_CLEANUP_FLAG = 'codeblocks.searchExcludeLegacyCleanup.v1';
+
+/**
+ * 清理旧版写进 `search.exclude` 的产物排除项并（首次）给出可撤销通知。
+ *
+ * 分两次调用：
+ *  - 激活早期（工程尚未打开）：靠「两个设置成对」识别，能立刻救回被隐藏的 `map.txt`；
+ *  - 工程检测完成后：再按「当前打开工程的精确 glob」补一轮（静默，`notify:false`）。
+ * 两次都只在真正删到条目时才写设置，因此重复调用是幂等的、零开销。
+ *
+ * 通知用 globalState 门控：只提示一次，且**先更新标志再弹窗**——用户关掉通知、
+ * 或设置被策略锁定抛错时，不会每次启动都重弹。
+ */
+async function runSearchExcludeCleanup(opts?: { notify?: boolean }): Promise<void> {
+  try {
+    const removals = await cleanupLegacySearchExcludes();
+    if (removals.length === 0) return;
+    const all = removals.flatMap((r) => r.keys);
+    outputChannel.info(logT(
+      '[Code::Blocks] Removed {0} legacy search exclusion(s) that hid build outputs (e.g. map.txt) from the built-in search: {1}',
+      all.length, all.join(', '),
+    ));
+    if (opts?.notify === false) return;
+    if (extContext?.globalState.get<boolean>(SEARCH_EXCLUDE_CLEANUP_FLAG, false)) return;
+    await extContext?.globalState.update(SEARCH_EXCLUDE_CLEANUP_FLAG, true);
+    const undo = i18n.t('Undo');
+    const listing = all.slice(0, 5).join(', ') + (all.length > 5 ? ` (+${all.length - 5})` : '');
+    const pick = await vscode.window.showInformationMessage(
+      i18n.t('Removed {0} automatically added search exclusion(s) that hid build outputs (e.g. map.txt) from the built-in search: {1}', all.length, listing),
+      undo,
+    );
+    if (pick === undo) {
+      await restoreExcludeRemovals(removals);
+      outputChannel.info(logT('[Code::Blocks] Restored {0} search exclusion(s)', all.length));
+    }
+  } catch (e) {
+    // 迁移失败不影响任何功能（搜索最多维持原状），但要留痕便于定位（设置被策略锁定等）
+    outputChannel.warn(`[Code::Blocks] ${i18n.t('Failed to update user settings: {0}', (e as Error).message)}`);
+  }
+}
+
+/**
+ * 命令 `codeblocks.checkSearchExclusions` —— 逐作用域列出 `search.exclude` 条目，
+ * 标出「疑似旧版本自动生成」的项，可一键移除。
+ *
+ * 只改 `search.exclude`：`files.watcherExclude` 里的同名 glob 是构建期监视防护，保持原样。
+ */
+async function checkSearchExclusions(): Promise<void> {
+  const cfg = vscode.workspace.getConfiguration();
+  const searchInsp = cfg.inspect<Record<string, unknown>>(SEARCH_EXCLUDE_KEY);
+  const watcherInsp = cfg.inspect<Record<string, unknown>>(WATCHER_EXCLUDE_KEY);
+  const projectGlobs = new Set(
+    openProjects.length ? collectOutputDirs(openProjects).flatMap((d) => excludeGlobsFor(d)) : [],
+  );
+  const scopes: Array<{ target: vscode.ConfigurationTarget; search: unknown; watcher: unknown }> = [
+    { target: vscode.ConfigurationTarget.Global, search: searchInsp?.globalValue, watcher: watcherInsp?.globalValue },
+    { target: vscode.ConfigurationTarget.Workspace, search: searchInsp?.workspaceValue, watcher: watcherInsp?.workspaceValue },
+  ];
+  type Item = vscode.QuickPickItem & { target?: vscode.ConfigurationTarget; glob?: string };
+  const items: Item[] = [];
+  for (const scope of scopes) {
+    const searchValue = asExcludePatterns(scope.search);
+    if (!searchValue) continue;
+    const watcherValue = asExcludePatterns(scope.watcher);
+    for (const glob of Object.keys(searchValue)) {
+      const enabled = searchValue[glob] === true;
+      const paired = !!watcherValue && watcherValue[glob] === true;
+      const auto = enabled && isLegacyAutoGlob(glob) && (paired || projectGlobs.has(glob));
+      items.push({
+        label: glob,
+        description: enabled ? excludeScopeLabel(scope.target) : excludeScopeLabel(scope.target) + ' — ' + i18n.t('disabled'),
+        detail: auto ? i18n.t('Likely added automatically by an older version of this extension') : undefined,
+        picked: auto,
+        target: auto ? scope.target : undefined,
+        glob: auto ? glob : undefined,
+      });
+    }
+  }
+  if (items.length === 0) {
+    vscode.window.showInformationMessage(i18n.t('No search exclusions are configured: the built-in search can see every workspace file that .gitignore does not ignore'));
+    return;
+  }
+  const picked = await vscode.window.showQuickPick(items, {
+    canPickMany: true,
+    title: i18n.t('Search exclusions that may hide build outputs'),
+    placeHolder: i18n.t('Space to toggle; Enter removes the selected patterns from search.exclude (files.watcherExclude is left untouched)'),
+  });
+  if (!picked || picked.length === 0) return;
+  const byScope = new Map<vscode.ConfigurationTarget, string[]>();
+  for (const item of picked) {
+    if (item.target === undefined || !item.glob) continue;
+    const list = byScope.get(item.target) ?? [];
+    list.push(item.glob);
+    byScope.set(item.target, list);
+  }
+  if (byScope.size === 0) {
+    vscode.window.showInformationMessage(i18n.t('Nothing was removed (the selected entries were not identified as auto-generated)'));
+    return;
+  }
+  let count = 0;
+  for (const [target, globs] of byScope) {
+    const current = target === vscode.ConfigurationTarget.Global ? searchInsp?.globalValue : searchInsp?.workspaceValue;
+    const { value, removed } = removeExcludePatterns(asExcludePatterns(current), globs);
+    if (removed.length === 0) continue;
+    await cfg.update(SEARCH_EXCLUDE_KEY, value, target);
+    count += removed.length;
+  }
+  if (count) {
+    outputChannel.info(logT('[Code::Blocks] Removed {0} search exclusion(s) on request: {1}', count, [...byScope.values()].flat().join(', ')));
+    vscode.window.showInformationMessage(i18n.t('Removed {0} pattern(s) from search.exclude; the built-in search can see them again', count));
+  } else {
+    vscode.window.showInformationMessage(i18n.t('Nothing was removed'));
+  }
+}
+
+/**
+ * 构建前**自动**把产物目录写入用户设置的 `files.watcherExclude`
  * （默认开启，`codeblocks.build.autoExcludeOutputs` 可关）。
  *
  * 为什么在构建前做：现场实测（RISC-V SDK，56 个单元）构建期会在工程内创建
- * 几十个 `.o`/`.bin`，VS Code 的文件监视/搜索索引会因此反复全工作区枚举：
+ * 几十个 `.o`/`.bin`，VS Code 的文件监视会因此反复全工作区枚举：
  * 隔离实验中 `rg.exe` 峰值达 **281**（每个 rg 还带一个 conhost），磁盘与 CPU 同时被吃满；
  * 加上排除后 rg 峰值为 **0**。Code::Blocks 没有监视器，所以同一个工程它只吃 5% CPU。
+ *
+ * **只写 `files.watcherExclude`**：`search.exclude` 对监视器没有任何作用，
+ * 写它只会让内置搜索看不见产物目录里的文件（`map.txt`、生成的 `xcfg.h` 等）。
  *
  * 为什么不弹窗确认：它只向**用户设置**追加 glob（不改源码、不改构建行为，也不进仓库），
  * 属于「保护性增强」；仅首次真正添加时提示一次（带「重载窗口」按钮）。
@@ -3265,25 +3459,25 @@ async function autoExcludeBuildOutputs(opts?: { notify?: boolean }): Promise<voi
     const dirs = collectOutputDirs(openProjects);
     const globs = dirs.flatMap((d) => excludeGlobsFor(d));
     if (globs.length === 0) return;
-    const { added, removed } = await applyBuildOutputExcludes(globs);
+    const { added, removed } = await applyWatcherExcludes(globs);
     if (added.length === 0 && removed.length === 0) return;
     if (added.length) {
       outputChannel.info(logT(
-        '[Code::Blocks] Auto-excluded {0} build-output glob(s) from file watching/search to keep the build from flooding the watcher: {1}',
+        '[Code::Blocks] Auto-excluded {0} build-output glob(s) from file watching to keep the build from flooding the watcher: {1}',
         added.length, added.join(', '),
       ));
     }
     if (removed.length) {
       outputChannel.info(logT(
-        '[Code::Blocks] Moved {0} build-output exclusion(s) out of the workspace settings (.vscode/settings.json) into your user settings: {1}',
+        '[Code::Blocks] Moved {0} build-output watcher exclusion(s) out of the workspace settings (.vscode/settings.json) into your user settings: {1}',
         removed.length, removed.join(', '),
       ));
     }
-    if (!added.length) return; // 只做了工作区清理：无需提升重载
+    if (!added.length) return; // 只做了工作区清理：无需提示重载
     if (opts?.notify === false) return;
     const reload = i18n.t('Reload Window');
     const pick = await vscode.window.showInformationMessage(
-      i18n.t('Excluded build outputs from file watching and search so the build does not flood VS Code with file events (user settings; reload the window to apply)'),
+      i18n.t('Excluded build outputs from file watching so the build does not flood VS Code with file events (user settings; the built-in search is not affected; reload the window to apply)'),
       reload,
     );
     if (pick === reload) void vscode.commands.executeCommand('workbench.action.reloadWindow');
@@ -3295,9 +3489,9 @@ async function autoExcludeBuildOutputs(opts?: { notify?: boolean }): Promise<voi
 }
 
 /**
- * 把构建产物目录写进**用户设置**的 `files.watcherExclude` / `search.exclude`
+ * 把构建产物目录写进**用户设置**的 `files.watcherExclude`
  * （命令 `codeblocks.excludeBuildOutputs`）。与构建前自动排除共用同一实现，
- * 区别只在于这里会报错并提示「已排除」。
+ * 区别只在于这里会报错并提示「已排除」。内置搜索（`search.exclude`）不受影响。
  */
 async function excludeBuildOutputsFromWatch(): Promise<void> {
   if (openProjects.length === 0) {
@@ -3313,32 +3507,32 @@ async function excludeBuildOutputsFromWatch(): Promise<void> {
   let added: string[] = [];
   let removed: string[] = [];
   try {
-    ({ added, removed } = await applyBuildOutputExcludes(globs));
+    ({ added, removed } = await applyWatcherExcludes(globs));
   } catch (e) {
     vscode.window.showErrorMessage(i18n.t('Failed to update user settings: {0}', (e as Error).message));
     return;
   }
   if (added.length) {
     outputChannel.info(logT(
-      '[Code::Blocks] Added {0} build-output glob(s) to the user settings files.watcherExclude / search.exclude: {1}',
+      '[Code::Blocks] Added {0} build-output glob(s) to the user settings files.watcherExclude: {1}',
       added.length, added.join(', '),
     ));
   }
   if (removed.length) {
     outputChannel.info(logT(
-      '[Code::Blocks] Removed {0} build-output exclusion(s) from the workspace settings (.vscode/settings.json): {1}',
+      '[Code::Blocks] Removed {0} build-output watcher exclusion(s) from the workspace settings (.vscode/settings.json): {1}',
       removed.length, removed.join(', '),
     ));
   }
   if (added.length === 0) {
     vscode.window.showInformationMessage(removed.length
-      ? i18n.t('Build outputs are now excluded in your user settings (cleaned {0} workspace entr(y/ies))', removed.length)
-      : i18n.t('Build outputs are already excluded from file watching and search in your user settings'));
+      ? i18n.t('Build outputs are now excluded from file watching in your user settings (cleaned {0} workspace entr(y/ies))', removed.length)
+      : i18n.t('Build outputs are already excluded from file watching in your user settings (search.exclude is never touched)'));
     return;
   }
   const reload = i18n.t('Reload Window');
   const pick = await vscode.window.showInformationMessage(
-    i18n.t('Excluded {0} build output path(s) from file watching and search in your user settings (reload the window for it to take effect)', dirs.length),
+    i18n.t('Excluded {0} build output path(s) from file watching in your user settings (the built-in search is not affected; reload the window for it to take effect)', dirs.length),
     reload,
   );
   if (pick === reload) void vscode.commands.executeCommand('workbench.action.reloadWindow');

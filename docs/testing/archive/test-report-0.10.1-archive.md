@@ -1,8 +1,8 @@
 # 测试执行报告（0.10.1 · 滚动更新）
 
 > 生成时间：2026-11-30 ｜ 执行环境：Windows 11 x64 ｜ Node v24.22.3 ｜ w64devkit GCC 16.2 / GDB 18.1
-> 方案见 [测试方案](./strategy.md)；覆盖台账见 [测试覆盖矩阵](./coverage-matrix.md)；性能数据见 [性能基准](./performance-baseline.md)。
-> 本版发布说明见 [release/0.10.1.md](../release/0.10.1.md)；上一版报告见 [0.10.0 测试报告（归档）](./archive/test-report-0.10.0-archive.md)。
+> 方案见 [测试方案](../strategy.md)；覆盖台账见 [测试覆盖矩阵](../coverage-matrix.md)；性能数据见 [性能基准](../performance-baseline.md)。
+> 本版发布说明见 [release/0.10.1.md](../../release/0.10.1.md)；上一版报告见 [0.10.0 测试报告（归档）](./test-report-0.10.0-archive.md)。
 
 ## 1. 分层结果
 
@@ -44,14 +44,14 @@
 
 | 契约项 | 总数 | 已覆盖 | 覆盖率 |
 |--------|------|--------|--------|
-| 命令 | 141 | 141 | 100% |
+| 命令 | 142 | 142 | 100% |
 | 视图 | 6 | 6 | 100% |
 | 设置项 | 99 | 99 | 100% |
 | 快捷键 | 34 | 34 | 100% |
 | 语言/语法 | 6 | 6 | 100% |
 | DAP 能力 | 30 | 30 | 100% |
 
-> 完整清单见 [测试覆盖矩阵](./coverage-matrix.md)（`npm run coverage:matrix` 生成）。
+> 完整清单见 [测试覆盖矩阵](../coverage-matrix.md)（`npm run coverage:matrix` 生成）。
 > 命令缺口 0 个，设置缺口 0 个。
 
 ## 3. 本版变更与回归范围
@@ -63,7 +63,7 @@
 | 新增断言 | `test-clangd-external-refresh` **57**（刷新真值表、去抖、保存宽限、焦点节流、日志开关、watcher 注册/释放、配置重启、错误路径）；设置结构/契约 96→99；命令 140→141 |
 | 行为变化 | 新增 `codeblocks.clangd.refreshOnExternalChange` / `restartOnConfigChange`（默认均 `true`）、`codeblocks.clangd.logExternalRefresh`（默认 `false`，只控制焦点兜底日志）与命令 `codeblocks.refreshClangdDiagnostics`；配置实际写入后重启 clangd（启动恢复期间跳过）；构建中刷新/重启只登记，结束补跑一次 |
 | 文档 | 更新 settings / usage / README / settings 计数 / 覆盖矩阵 / 本报告；新增 `docs/release/0.10.1.md` 与发布页 |
-| 0.10.0 基线 | Agent 变更审计/撤销与更名内容见 [0.10.0 测试报告（归档）](./archive/test-report-0.10.0-archive.md) |
+| 0.10.0 基线 | Agent 变更审计/撤销与更名内容见 [0.10.0 测试报告（归档）](./test-report-0.10.0-archive.md) |
 
 ## 4. 缺陷与处置
 

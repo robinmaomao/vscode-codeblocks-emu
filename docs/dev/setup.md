@@ -161,7 +161,7 @@ code.cmd --extensionDevelopmentPath="." --disable-extensions --new-window
 
 ```powershell
 npm.cmd run package                                   # = vsce package（自动 compile + bundle + bundle:search）
-code.cmd --install-extension originium-ide-0.10.1.vsix --force
+code.cmd --install-extension originium-ide-0.10.2.vsix --force
 code.cmd --list-extensions --show-versions | Select-String originium
 ```
 

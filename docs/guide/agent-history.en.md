@@ -1,6 +1,6 @@
 # Agent change history and undo
 
-> Version: **0.10.1** ｜ Requires VS Code 1.102.0+
+> Version: **0.10.2** ｜ Requires VS Code 1.102.0+
 >
 > This page explains how to inspect Agent edits to `.cbp` / `.workspace` files, undo the latest change, and where the local history lives.
 > Tool parameters and permissions are in [Agent control](./agent-control.en.md); copyable workflows are in [Agent recipes](./agent-recipes.en.md).

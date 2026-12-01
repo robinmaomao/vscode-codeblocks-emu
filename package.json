@@ -2,7 +2,7 @@
   "name": "originium-ide",
   "displayName": "%extension.displayName%",
   "description": "%extension.description%",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "icon": "resources/icon.png",
   "galleryBanner": {
     "color": "#0F2B5B",
@@ -225,6 +225,11 @@
         "command": "codeblocks.excludeBuildOutputs",
         "title": "%command.codeblocks.excludeBuildOutputs.title%",
         "icon": "$(eye-closed)"
+      },
+      {
+        "command": "codeblocks.checkSearchExclusions",
+        "title": "%command.codeblocks.checkSearchExclusions.title%",
+        "icon": "$(search-fuzzy)"
       },
       {
         "command": "codeblocks.compilerOptions",

@@ -290,7 +290,7 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<TreeNode> {
     let node = this.nodeCache.get(key);
     if (!node) {
       // 当 .cbp 的 <Option title> 不足以区分（如多个 app.cbp）时，
-      // 用 .cbp 所在目录名（如 earphone / esop8）作为项目显示名。
+      // 用 .cbp 所在目录名（如 proj-a / proj-b）作为项目显示名。
       const dirName = path.basename(path.dirname(project.filename));
       node = new TreeNode(dirName || project.title, vscode.TreeItemCollapsibleState.Expanded, 'project', project);
       // 稳定 id：让 TreeView 在刷新时能正确识别/复用项目节点，配合 getTreeItem 更新图标

@@ -60,7 +60,7 @@
 | `codeblocks.build.profile` | boolean | `false` |  | 构建性能探针：构建结束输出 `[profile]` 阶段计时块；等效环境变量 `CB_BUILD_PROFILE=1`。 |
 | `codeblocks.build.traceProcesses` | boolean | `false` |  | 构建结束打印子进程 spawn 次数、同时存活峰值与并发上限，用于和任务管理器对照。 |
 | `codeblocks.build.lowerCompilerPriority` | boolean | `false` |  | 把编译/链接子进程降到低于正常优先级；I/O 瓶颈构建上可能更慢，默认关闭。 |
-| `codeblocks.build.autoExcludeOutputs` | boolean | `true` |  | 构建前把目标文件/输出目录写入**用户设置**的 `files.watcherExclude` 与 `search.exclude`，避免 VS Code 反复扫描产物目录。 |
+| `codeblocks.build.autoExcludeOutputs` | boolean | `true` |  | 构建前把目标文件/输出目录写入**用户设置**的 `files.watcherExclude`，避免 VS Code 反复扫描产物目录。**绝不写 `search.exclude`**：它不影响文件监视器与 `workspace.findFiles`，而用户级 glob（如 `**/Output/bin/**`）会让**所有工作区**的内置搜索都看不到 `Output/bin/map.txt`、生成头文件等；旧版本写进 `search.exclude` 的条目会在升级后自动清理一次（带「撤销」）。 |
 | `codeblocks.build.sampleSystem` | boolean | `false` |  | 构建期间每秒采样整机 / 编辑器 / 安全软件 / 文件扫描器的 CPU 归属（仅 Windows）；不跟随 `build.profile` 自动开启。 |
 | `codeblocks.build.performanceAdvisor` | boolean | `false` |  | 构建性能顾问：构建结束输出归因告警（宿主卡顿 / CPU 饱和 / 杀软 / 文件扫描器）并在构建开始时做低内存检查。默认关闭；`build.profile` 或 `build.sampleSystem` 开启时自动生效。 |
 | `codeblocks.build.compileCommandsOnlyTargets` | boolean | `false` |  | CommandsOnly 目标（type=4）是否编译其文件；默认仅执行 pre/post 脚本。 |

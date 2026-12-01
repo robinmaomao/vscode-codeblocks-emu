@@ -1,6 +1,6 @@
 # Agent 变更历史与撤销
 
-> 版本：**0.10.1** ｜ 适用于 VS Code 1.102.0+
+> 版本：**0.10.2** ｜ 适用于 VS Code 1.102.0+
 >
 > 本文说明如何查看 Agent 对 `.cbp` / `.workspace` 的修改、如何撤销最近一次变更，以及历史存储的位置和边界。
 > 工具参数与权限见 [Agent 控制](./agent-control.md)；可复制的工作流见 [Agent recipes](./agent-recipes.md)。

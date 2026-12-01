@@ -2,7 +2,7 @@
 
 > 语言：**中文** ｜ [English](./usage.en.md)
 >
-> 版本：0.10.1 ｜ 本扩展为 Code::Blocks 核心功能的原生移植，直接驱动 GCC / GDB，**不依赖** `tasks.json` / `launch.json`。
+> 版本：0.10.2 ｜ 本扩展为 Code::Blocks 核心功能的原生移植，直接驱动 GCC / GDB，**不依赖** `tasks.json` / `launch.json`。
 
 ---
 
@@ -51,7 +51,7 @@ Originium IDE for Code::Blocks 是一个「迷你 IDE 内核」：直接解析 `
 ### 2.1 从 VSIX 安装
 
 ```powershell
-code --install-extension originium-ide-0.10.1.vsix --force
+code --install-extension originium-ide-0.10.2.vsix --force
 ```
 
 ### 2.2 从源码构建
@@ -59,7 +59,7 @@ code --install-extension originium-ide-0.10.1.vsix --force
 ```powershell
 npm install
 npm run package
-code --install-extension originium-ide-0.10.1.vsix --force
+code --install-extension originium-ide-0.10.2.vsix --force
 ```
 
 > `npm run package` = `vsce package`（打包前自动执行 `vscode:prepublish` 钩子 = `tsc` 编译（`dist/`，本地测试用）+ **esbuild 单文件打包**（`bundle/extension.js`，发布入口））；
@@ -104,7 +104,7 @@ code --extensionDevelopmentPath="." --disable-extensions --new-window
 - **Files / Text 共用布局**：`Files / Text / Search / All projects` 保持同一行（空间不足先压缩范围下拉框）；Files 模式同样有「搜索」按钮，搜索进行中显示「停止」。
 - **搜索记录保持**：视图被隐藏（如切到 Explorer）后返回，两种模式最近一次的搜索结果都会恢复，不会因为切换模式而丢失。
 - **模式专属选项**：`Aa`（大小写）/ `Ab`（全字匹配）/ `.*`（正则）仅对内容模式有效，Files 模式下置灰并提示「仅内容模式有效」。
-- **文件模式**：输入即搜（防抖），空查询浏览作用域内全部工程文件（最多 500）；结果按工程分组、工程头可折叠、活动工程置顶；文件行显示语言图标（`.c` 蓝色 C、`.h` 紫色 C（VS Code Explorer 的 Seti 图标字体））+ 文件名 + 目录；单击直接打开文件，行尾定位按钮在工程树中定位；`Aa` / `.*` 对文件模式不生效。多个工程的 `.cbp` `title` 相同（例如 `earphone/app.cbp` 与 `esop8/app.cbp` 的 title 都是 `app`）时，工程分组名自动改用 `.cbp` 所在目录名（`earphone` / `esop8`），避免出现两个同名 `app` 分组。
+- **文件模式**：输入即搜（防抖），空查询浏览作用域内全部工程文件（最多 500）；结果按工程分组、工程头可折叠、活动工程置顶；文件行显示语言图标（`.c` 蓝色 C、`.h` 紫色 C（VS Code Explorer 的 Seti 图标字体））+ 文件名 + 目录；单击直接打开文件，行尾定位按钮在工程树中定位；`Aa` / `.*` 对文件模式不生效。多个工程的 `.cbp` `title` 相同（例如 `proj-a/app.cbp` 与 `proj-b/app.cbp` 的 title 都是 `app`）时，工程分组名自动改用 `.cbp` 所在目录名（`proj-a` / `proj-b`），避免出现两个同名 `app` 分组。
 - **内容模式**：输入后按 `Enter` 或点击「搜索」；支持字面量与 `/正则/`（`Aa` 控制大小写、`Ab` 全字匹配、`.*` 启用正则；`Ab` 只作用于字面量）；结果按「工程 → 文件 → 匹配」三级分组，每次搜索默认全部展开，工程头与文件行均可折叠并显示匹配数徽标；单击匹配行跳转到对应行列并选中匹配文本；搜索中可点「停止」。
 - **结果固定**：一次搜索完成后，结果的排序与「active project first」标记保持不变；切换活动工程只更新状态栏/范围信息，不会自动重排或重搜，需要刷新时点状态行「刷新」或重新搜索。
 - **范围**：下拉「所有工程 / 当前活动工程」；从工程树右键进入时显示范围 chip（`×` 清除）。视图内选择按工作区保存，设置 `codeblocks.search.scope` 只提供默认值。
@@ -677,7 +677,7 @@ Build Log 视图位于**底部 Panel**（打开方式：`Ctrl+J` 后选择「Bui
 | `codeblocks.build.profile` | `false` | 构建性能探针：构建结束在 Code::Blocks 输出通道追加 `[profile]` 阶段计时块（环境准备/收集（增量判定·命令生成）/首进程延迟/编译/链接/宿主输出解析 + spawn 次数/去 shell 次数/并发子进程峰值 + 输出量）。等效环境变量 `CB_BUILD_PROFILE=1`（任一开启即生效）；默认关闭零开销、修改即时生效 |
 | `codeblocks.build.traceProcesses` | `false` | 进程追踪：构建结束打印一行「本次构建启动的子进程数 + 同时存活峰值（并发上限、逻辑核数）」，用于和任务管理器对照排查进程/CPU 暴增。只统计扩展自己派生的进程（shell/编译器驱动），不含编译器再派生的 `cc1`/`as`；默认关闭 |
 | `codeblocks.build.lowerCompilerPriority` | `false` | 编译器进程优先级：把编译/链接子进程降到「低于正常」（Windows `SetPriorityClass(BELOW_NORMAL)`，被 `cc1`/`as` 继承；POSIX 等价 nice +10）。**实测结论：在 I/O 瓶颈型构建上它会让编译器饿死、反而更慢**（现场：gcc 仅 0.5% CPU 但单文件墙钟 4.6 s），因此**默认关闭**；仅当 `parallelJobs` 大于物理核数、且你希望编辑器保持响应时手动开启 |
-| `codeblocks.build.autoExcludeOutputs` | `true` | 构建前自动把工程的目标文件/输出目录写入**用户设置**的 `files.watcherExclude` 与 `search.exclude`（**不再写入工作区 `.vscode/settings.json`**，因此不会被提交到仓库）：含 `object_output`（未配置时为默认 `.objs`）、`deps_output`（未配置时为默认 `.deps`）、输出文件所在目录，以及展开 `$(…)` 宏后的路径。旧版本写进工作区的同名条目会被自动清理，用户自己添加的其它条目保留。主 Build / Build Workspace / Clean / Clean Workspace / 右键单工程 Build / 单文件编译 / Rebuild All 全部入口都会先排除。**这是构建期 CPU 被吃满的主要原因之一**：构建写出几十个 `.o` 会让 VS Code 反复全工作区枚举（隔离实验：`rg.exe` 峰值 **281**，每个还带一个 `conhost`），加上排除后峰值为 **0**。首次真正添加时提示一次（含「重载窗口」按钮）；关闭后行为与旧版一致 |
+| `codeblocks.build.autoExcludeOutputs` | `true` | 构建前自动把工程的目标文件/输出目录写入**用户设置**的 `files.watcherExclude`（**不写入工作区 `.vscode/settings.json`**，因此不会被提交到仓库）：含 `object_output`（未配置时为默认 `.objs`）、`deps_output`（未配置时为默认 `.deps`）、输出文件所在目录，以及展开 `$(…)` 宏后的路径。旧版本写进工作区的同名条目会被自动清理，用户自己添加的其它条目保留。主 Build / Build Workspace / Clean / Clean Workspace / 右键单工程 Build / 单文件编译 / Rebuild All 全部入口都会先排除。**这是构建期 CPU 被吃满的主要原因之一**：构建写出几十个 `.o` 会让 VS Code 反复全工作区枚举（隔离实验：`rg.exe` 峰值 **281**，每个还带一个 `conhost`），加上排除后峰值为 **0**。首次真正添加时提示一次（含「重载窗口」按钮）；关闭后行为与旧版一致。**绝不写 `search.exclude`**：搜索排除对监视器与 `workspace.findFiles` 都没有作用，只会让内置搜索看不到 `Output/bin/map.txt`、生成头文件等（旧版本写进去的条目会在升级后自动清理一次，带「撤销」按钮） |
 | `codeblocks.workspace.pathGuard` | `prompt` | 工作区路径守卫：检查工作区路径里是否含 **glob 元字符**（`[ ] { } * ?`）。路径里出现 `[demo]xxx` 这类目录名时，VS Code 的 AI 指令定位器（`PromptFilesLocator`）会把搜索根**截断到祖先目录**，之后每次文件变更都用 `rg --files`（不带任何 `-g` 过滤）把整棵树枚举一遍——实测这正是构建时 `Code.exe` 进程组暴增、CPU 打满 100% 的直接原因。命中时会在 Code::Blocks 输出通道和通知里给出**命中的路径段**与 **VS Code 实际使用的搜索根**（含该根下的文件数），并在你确认后把 `.github/instructions` 与 `.claude/rules` 两处扫描写进**用户设置**的 `chat.instructionsFilesLocations`（值为 `false`，**不写工作区 `.vscode/settings.json`**），立刻生效；`off` = 不检查，`prompt` = 提示并询问，`auto` = 直接写入并提示。手动检查：命令 `Code::Blocks: 检查工作区路径` |
 | `codeblocks.build.sampleSystem` | `false` | 系统 CPU 归属采样（每 ~1 s：整机利用率 + 编辑器/安全软件/VS Code 文件扫描器各占多少，剩余归为「工具链 + 其它程序 + 系统」）——整机 CPU 利用率（`PerformanceCounter`，任务管理器口径）+ 「编辑器 / 已知安全软件 / `rg`+`conhost` 扫描器」各组的 CPU 占用，构建结束输出归属块，并在实时防护 ≥10% 或扫描器 ≥8% 时点名告警。用于回答「构建慢时 CPU 被谁吃掉了」。不再跟随 profile 自动开启（构建期它自身会占 ~3% CPU）；仅 Windows，每次构建多一个隐藏 PowerShell 进程（采样本身约 0.1 核） |
 | `codeblocks.build.performanceAdvisor` | `false` | 构建性能顾问（归因告警总开关）：构建结束输出「扩展宿主卡顿 / CPU 饱和 / 第三方实时防护 / VS Code 文件扫描器风暴」，构建开始做低内存检查（可用内存 <15%）。**默认关闭**——宿主卡顿占比取自 100 ms 定时器漂移，并行编译跑满全部核心时扩展宿主自身也被调度出去，占比会被算高（同一轮 `dispatch wait` 可能只有十几毫秒），对正常构建是噪音；判断扩展开销请看 `dispatch wait`。打开 `build.profile` 或 `build.sampleSystem` 时自动启用（诊断模式） |
@@ -937,9 +937,16 @@ A：这是**工作区级 ripgrep 风暴**，与编译进程无关。判定与定
 3. **成因**（历史推断，适用于「其它扩展自己监听工作区」的情形；本次已定位到更常见的成因是**工作区路径含 glob 元字符**，见本节第一条 FAQ）：某些扩展在**构建产物落盘（`Output/obj/*.o` 等）**时会对整个工作区做一次全量文件枚举（`workspace.findFiles('**/*')`）。工作区越大、越没有排除项，每次枚举越慢（几万文件要 10~20 秒），于是请求不断堆积 → 几百个 `rg.exe` 同时存在 → CPU 100%、扩展宿主被饿死（构建墙钟会比正常慢一个数量级）。
 4. **30 秒复现（不用编译）**：仓库内 `release\repro-rg-storm.ps1`（按 2 秒一个的节奏在 `Output/obj` 下造 40 个假 `.o`，并采样 `rg.exe` 峰值）。峰值 ≥10 即复现。
 5. **定位到具体扩展**：用复现脚本做 A/B——在「扩展」视图里对当前工作区**禁用一半扩展 → 重载窗口 → 再跑脚本**（二分 4 轮即可）。**已复现的真实案例**：某「搜索历史」类扩展用 `createFileSystemWatcher('**/*')` 监听整个工作区，并在 `onDidCreate/onDidChange/onDidDelete` 时重跑一次全库正则搜索（`workspace.findFiles('**/*')` + 读取每个文件），于是构建产物每落盘一个文件就触发一次全量扫描——这正是「任务管理器几百个 rg.exe + CPU 100%」的来源。该类扩展通常**没有**路径排除设置，`files.watcherExclude` 也挡不住，只能**禁用/卸载**。
-6. **一键排除**（对「其它扩展自己监听」的情形有效；对「路径含 glob 元字符」的成因**无效**——那种搜索请求根本没有任何 exclude 参数）：命令面板 → `Code::Blocks: 从文件监听/搜索中排除构建产物`（`codeblocks.excludeBuildOutputs`）—— 按当前工程的对象输出目录与输出文件目录，把 `**/Output/**` 等 glob 合并进**用户设置**的 `files.watcherExclude` + `search.exclude`（保留你已有的条目；若工作区设置里有旧版本写下的同名条目，会一并迁移清理），完成后提示重载窗口。
+6. **一键排除**（对「其它扩展自己监听」的情形有效；对「路径含 glob 元字符」的成因**无效**——那种搜索请求根本没有任何 exclude 参数）：命令面板 → `Code::Blocks: 从文件监听中排除构建产物`（`codeblocks.excludeBuildOutputs`）—— 按当前工程的对象输出目录与输出文件目录，把 `**/Output/**` 等 glob 合并进**用户设置**的 `files.watcherExclude`（保留你已有的条目；若工作区设置里有旧版本写下的同名条目，会一并迁移清理），完成后提示重载窗口。**该命令不写 `search.exclude`**：搜索排除对文件监视器和 `workspace.findFiles` 都没有作用，只会让内置搜索看不到产物（见下方「内置搜索搜不到 map.txt」小节）。
    **实测有效性**（隔离窗口、禁用全部扩展、10 个文件/400ms 的快速风暴）：不排除时 `rg.exe` 峰值 **10**；排除 `Output` 后峰值 **0**；而每 5 秒建一个文件（慢速）时峰值为 **0** —— 说明触发条件是「文件事件的突发速率」，且这是 **VS Code 核心行为**（`rg --files` 全工作区枚举），并非某个扩展。
-7. **长期解法**：为该工程建一个专用 **VS Code 配置文件（Profile）**，只启用本扩展 + clangd；或把产物目录加进**用户设置**的 `files.watcherExclude` / `search.exclude`（见 §5.1 排查小节）。注意：若某个扩展用的是自己的文件监听（不经过 VS Code watcher），`files.watcherExclude` 不一定能挡住它，最终仍要禁用该扩展；但核心的这次风暴（本 FAQ 描述的就是它）可以被排除项挡住。
+7. **长期解法**：为该工程建一个专用 **VS Code 配置文件（Profile）**，只启用本扩展 + clangd；或把产物目录加进**用户设置**的 `files.watcherExclude`（若还想让内置搜索跳过产物，请写进**工作区级**的 `search.exclude`，只影响该工程，详见下一条 FAQ）。注意：若某个扩展用的是自己的文件监听（不经过 VS Code watcher），`files.watcherExclude` 不一定能挡住它，最终仍要禁用该扩展；但核心的这次风暴（本 FAQ 描述的就是它）可以被排除项挡住。
+
+**Q：内置搜索（标题栏 Search / `Ctrl+Shift+F`）搜不到 `Output/bin/map.txt` 或生成的头文件？**
+A：先看两处：
+1. **`search.exclude`**：旧版本扩展会把构建产物 glob **成对**写进**用户级** `search.exclude`（`**/Output/bin/**`、`**/obj/Debug/**`、`**/.deps/**` 等）。用户级设置对**所有工作区**生效，于是任何工程的 `Output/bin` 都被隐藏，`map.txt` 自然搜不到。本版本起扩展**只写 `files.watcherExclude`、不再写 `search.exclude`**（搜索排除对监视器与 `workspace.findFiles` 都没有作用，纯属副作用），升级后会自动清理一次旧条目（通知里可「撤销」）；也可随时运行命令 `Code::Blocks: 检查搜索排除项`（`codeblocks.checkSearchExclusions`）自查并一键移除。
+2. **`.gitignore`**：`search.useIgnoreFiles` 默认开启，被忽略的文件不会出现在搜索结果里。若产物目录没有被 `.gitignore` 忽略，就属于第 1 种。
+临时验证：搜索面板 `…` → 关闭 `Use Exclude Settings and Ignore Files`，若立刻能搜到，就确认是排除项导致的。
+若确实希望搜索跳过产物（换取更快的全库搜索），请把排除项写在**工作区级** `.vscode/settings.json` 的 `search.exclude` 里，不要写用户级。
 
 **Q：同一个工程，用命令行编译只要十几秒，在 VS Code 里却要一分钟以上？**
 A：先看 `[profile]` 里的两组数：

@@ -1,7 +1,7 @@
 # docs 目录索引
 
 > 文档导航、命名规范与维护约定。目录按用途分组，文件名统一使用 **英文 kebab-case**，正文保持中文；英文版以 `.en.md` 结尾。
-> 当前版本：**0.10.1**（Originium IDE for Code::Blocks）。
+> 当前版本：**0.10.2**（Originium IDE for Code::Blocks）。
 
 ## 目录结构
 
@@ -29,7 +29,7 @@ docs/
     coverage-matrix.md     覆盖矩阵（自动生成）
     performance-baseline.md 性能基准（自动生成）
     manual-acceptance.md   手工验收清单
-    test-report-0.10.1.md  当前版本测试报告
+    test-report-0.10.2.md  当前版本测试报告
     archive/               历史报告 / 审计 / E3（含 README 索引）
   release/                 逐版本发布说明
     00-index.md            版本索引与 Release 页面模板
@@ -67,7 +67,7 @@ docs/
 
 | 文档 | 用途 |
 |------|------|
-| [testing/test-report-0.10.1.md](./testing/test-report-0.10.1.md) | 当前版本测试报告（滚动更新） |
+| [testing/test-report-0.10.2.md](./testing/test-report-0.10.2.md) | 当前版本测试报告（滚动更新） |
 | [testing/strategy.md](./testing/strategy.md) | 分层测试体系（L-1…L5 + CI） |
 | [testing/coverage-matrix.md](./testing/coverage-matrix.md) | 命令/视图/设置/键位/语法/DAP 覆盖台账（自动生成） |
 | [testing/performance-baseline.md](./testing/performance-baseline.md) | 性能基准与趋势（自动生成） |
@@ -77,7 +77,7 @@ docs/
 ## 发布说明
 
 - 索引与发布流程：[release/00-index.md](./release/00-index.md)。
-- 当前版本：[release/0.10.1.md](./release/0.10.1.md)；GitHub 页面：[release/pages/0.10.1.md](./release/pages/0.10.1.md)。
+- 当前版本：[release/0.10.2.md](./release/0.10.2.md)；GitHub 页面：[release/pages/0.10.2.md](./release/pages/0.10.2.md)。
 - 历史 dev 说明合并归档：[release/archive/](./release/archive/)。
 - 更名：0.10.0 起产品名为 **Originium IDE for Code::Blocks**，扩展 ID `robinmaomao.originium-ide`，VSIX 前缀 `originium-ide-`；`codeblocks.*` 命名空间不变。
 

@@ -30,18 +30,18 @@ check('条目：activeProject 范围只含活动工程', buildSearchEntries([p1,
   buildSearchEntries([p1, p2], p2.filename, 'activeProject').map((e) => e.projectTitle));
 
 const dupA = {
-  title: 'app', filename: 'C:/ws/earphone/app.cbp', basePath: 'C:/ws/earphone',
-  files: [file('src/a.c', 'C:/ws/earphone/src/a.c')],
+  title: 'app', filename: 'C:/ws/proj-a/app.cbp', basePath: 'C:/ws/proj-a',
+  files: [file('src/a.c', 'C:/ws/proj-a/src/a.c')],
 };
 const dupB = {
-  title: 'app', filename: 'C:/ws/esop8/app.cbp', basePath: 'C:/ws/esop8',
-  files: [file('src/b.c', 'C:/ws/esop8/src/b.c')],
+  title: 'app', filename: 'C:/ws/proj-b/app.cbp', basePath: 'C:/ws/proj-b',
+  files: [file('src/b.c', 'C:/ws/proj-b/src/b.c')],
 };
 const dupTitles = buildSearchEntries([dupA, dupB], dupA.filename, 'openProjects').map((e) => e.projectTitle);
-check('条目：同名工程用父目录名区分（earphone / esop8）', dupTitles.includes('earphone') && dupTitles.includes('esop8'),
+check('条目：同名工程用父目录名区分（proj-a / proj-b）', dupTitles.includes('proj-a') && dupTitles.includes('proj-b'),
   dupTitles);
 check('条目：activeProject 范围仍用目录名（Text 模式同名工程）',
-  buildSearchEntries([dupA, dupB], dupA.filename, 'activeProject').every((e) => e.projectTitle === 'earphone'),
+  buildSearchEntries([dupA, dupB], dupA.filename, 'activeProject').every((e) => e.projectTitle === 'proj-a'),
   buildSearchEntries([dupA, dupB], dupA.filename, 'activeProject').map((e) => e.projectTitle));
 check('条目：无重名时保持 .cbp title', buildSearchEntries([p1], undefined, 'openProjects').every((e) => e.projectTitle === 'alpha'));
 

@@ -6,7 +6,7 @@ Originium IDE is an extension that natively ports the Code::Blocks core features
 
 Open a `.cbp` / `.workspace` project directly in VS Code and get a build, debug, and project browsing experience aligned with Code::Blocks.
 
-> **Author**: Robinmaomao ｜ **Version**: 0.10.1
+> **Author**: Robinmaomao ｜ **Version**: 0.10.2
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE.md)
 
@@ -129,10 +129,10 @@ code --install-extension robinmaomao.originium-ide
 
 ### Option 2: install from GitHub Releases
 
-Download `originium-ide-0.10.1.vsix` from [Releases](https://github.com/robinmaomao/vscode-codeblocks-emu/releases):
+Download `originium-ide-0.10.2.vsix` from [Releases](https://github.com/robinmaomao/vscode-codeblocks-emu/releases):
 
 ```powershell
-code --install-extension originium-ide-0.10.1.vsix --force
+code --install-extension originium-ide-0.10.2.vsix --force
 ```
 
 ### Option 3: build from source
@@ -140,7 +140,7 @@ code --install-extension originium-ide-0.10.1.vsix --force
 ```powershell
 npm install
 npm run package
-code --install-extension originium-ide-0.10.1.vsix --force
+code --install-extension originium-ide-0.10.2.vsix --force
 ```
 
 > `npm run package` = `vsce package` (packaging runs the `vscode:prepublish` hook automatically = `tsc` compile (`dist/`, for local tests) + esbuild single-file bundle (`bundle/extension.js`, the release entry)); running `npx vsce package` / `npx vsce publish` directly also builds automatically and never packs a stale or missing `bundle/`; on Windows, prefer `npm.cmd` / `npx.cmd` (PSReadLine execution policy).
