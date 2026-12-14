@@ -24,22 +24,25 @@ flowchart LR
   HeaderCtx --> ClangdCfg["src/tools/clangd.ts\nconfig.yaml 头文件回退"]
   Build --> Output["Build Log / Problems / 输出通道"]
   Debug --> DAP["VS Code Debug Adapter"]
-  Writer --> Atomic["src/model/atomicWrite.ts"]
+  Writer --> TextIO["src/model/projectTextFile.ts\n编码 / BOM"]
+  TextIO --> Atomic["src/model/atomicWrite.ts"]
 ```
 
 - `.cbp` / `.workspace` 只经 `parser` 进入模型；保存只经 `projectWriter` / `workspaceSerializer`。
+- 工程文本读写统一走 `model/projectTextFile.ts`：识别 UTF-8/GBK 与 BOM，canonical 覆盖时按原编码/BOM
+  写回并把 XML 声明改成实际编码；新文件默认 UTF-8 无 BOM。
 - XML 属性编解码只允许走 `model/xml.ts`（TinyXML 语义）；定点改写（Unit / workspace 依赖）只允许走
   `model/xmlText.ts` + `project/unitText.ts` / `model/workspaceWriter.ts`，不得再写正则手术。
 - 构建命令由 `commandGenerator` 生成，`buildEngine` 负责状态机、进程执行与诊断解析。
 - clangd 头文件上下文：`compileCommands` 产出真实编译命令 → `clangdHeaderContext` 识别公共前置头并用工程编译器展开宏、生成仅含 `#define` 的缓存上下文头 → `clangd` 写入 `config.yaml` 头文件回退片段（不直接包含前置头，避免递归）。
 - 调试由 `gdbDebugAdapter` 直接驱动 GDB/MI，DAP 事件交给 VS Code。
-- 所有工程文件写入必须走 `atomicWrite.writeFileAtomicSync`（避免截断）。
+- 所有工程文件写入必须经 `projectTextFile` → `atomicWrite.writeFileAtomicSync`（保留编码/BOM 且避免截断）。
 
 ## 2. 目录职责
 
 | 目录 | 职责 | 备注 |
 |---|---|---|
-| `src/model/` | `.cbp`/`.workspace` 模型、解析、序列化、原子写、TinyXML 转义（`xml.ts`）、结构扫描/定点改写（`xmlText.ts`） | 纯逻辑优先，避免依赖 vscode |
+| `src/model/` | `.cbp`/`.workspace` 模型、解析、序列化、编码/BOM 文本 I/O（`projectTextFile.ts`）、原子写、TinyXML 转义（`xml.ts`）、结构扫描/定点改写（`xmlText.ts`） | 纯逻辑优先，避免依赖 vscode |
 | `src/compiler/` | 编译器 XML 加载、元数据（显示名/master 路径）、命令生成、宏展开、探测、缓存 | 与 CB `compilergcc` 对齐；`compilerMetadata.ts` 不执行 registry/外部命令 |
 | `src/build/` | 构建状态机、输出解析、诊断、脚本、Makefile、无工程编译 | 可独立单测 |
 | `src/debug/` | GDB/MI 会话、DAP 适配器、内存格式化 | 通过 `debugRegistry` 与 UI 解耦 |

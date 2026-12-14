@@ -95,7 +95,7 @@ npm.cmd test
 ## 九、版本历史
 
 逐版本里程碑与发布说明见 [release/00-index.md](../release/00-index.md)，正式版汇总见 [CHANGELOG](../../CHANGELOG.md)。
-当前版本 **0.10.3**（工程文件写入规范化：canonical 对齐 CB，Unit / workspace 定点改写，未知节点与注释保留）。
+当前版本 **0.10.3**（工程文件写入规范化：canonical 对齐 CB，Unit / workspace 定点改写，未知节点与注释保留，原编码/BOM 保持）。
 
 ## Agent 控制（0.9.0 起）
 

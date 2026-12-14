@@ -162,7 +162,7 @@ Other status bar items: **build target (Target)**, **build menu (Build)**, **com
 
 | Command | Description |
 |------|------|
-| Save Project | Write the in-memory model back to the `.cbp` (edits are already persisted; this is the explicit save/fallback) |
+| Save Project | Write the in-memory model back to the `.cbp` using its original encoding/BOM (the canonical XML declaration follows the actual encoding; edits are already persisted, this is the explicit save/fallback) |
 | Close Project | Close the project (unload from the sidebar; files on disk are kept; no forced confirmation, matching CB) |
 | Add Files... | Add files to the `.cbp` |
 | Add Files Recursively... | Pick a directory and collect source files recursively (filters `.git`/`obj`/`bin`/`*.cbp`); with multiple build targets, asks which one to add to (aligned with CB) |

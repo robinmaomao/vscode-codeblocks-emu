@@ -79,7 +79,7 @@ import { applyGeneratedFiles } from './build/generatedFiles';
 import { buildLogBaseName, renderHtmlBuildLog } from './build/htmlBuildLog';
 import { cbBuiltinVars, replaceCbMacros, globalVariables, envVarMap } from './compiler/cbMacros';
 import { buildLogPrefs, logT, msg, quietSuccess, resetBuildLogPrefsCache } from './build/logLang';
-import { decodeText, decodeTextWithEncoding, encodeText, OutputLineDecoder, TextEncoding } from './tools/encoding';
+import { decodeText, OutputLineDecoder } from './tools/encoding';
 import { ASM_HASH_COMMENT_SETTING, ASM_LANGUAGE_ID, asmCommentsRule } from './tools/asmCommentConfig';
 import * as i18n from './i18n';
 import { clearBackticksCache, CommandGenerator } from './compiler/commandGenerator';
@@ -170,6 +170,7 @@ import {
   setUnitOptionInCbpText,
 } from './project/unitText';
 import { writeFileAtomicSync } from './model/atomicWrite';
+import { ProjectTextFile, ProjectTextMeta, readProjectTextFile, tryReadProjectTextFile, writeCanonicalProjectFile, writeProjectTextFile } from './model/projectTextFile';
 import { buildNoProjectCompilePlan, runNoProjectCompile } from './build/noProjectCompile';
 import {
   addVirtualFolder,
@@ -4422,9 +4423,9 @@ async function createNewProject(): Promise<void> {
       if (fs.existsSync(target) && !overwriteSkeleton.has(f.name)) continue;
       writeFileAtomicSync(target, f.content, 'utf-8');
     }
-    // .cbp
+    // .cbp（若用户确认覆盖已有文件，沿用其原编码/BOM）
     const xml = serializeProject(project);
-    writeFileAtomicSync(project.filename, xml, 'utf-8');
+    writeCanonicalProjectFile(project.filename, xml);
     outputChannel.info(logT('[Code::Blocks] Project created: {0} ({1})', project.title, tpl.label));
   } catch (err) {
     vscode.window.showErrorMessage(i18n.t('Failed to create the project: {0}', (err as Error).message));
@@ -5068,18 +5069,18 @@ function showProjectPropertiesPanel(
 
 /** 写回 .cbp 并立即刷新外部改动检测基准（扩展自写盘不应触发"文件已被修改"提示） */
 function writeCbpAndRemember(cbpPath: string, content: string): void {
-  writeFileAtomicSync(cbpPath, content, 'utf-8');
+  writeCanonicalProjectFile(cbpPath, content);
   projectChangeTracker.remember(cbpPath);
 }
 
-/** 读取工程文本（.cbp / .workspace）：UTF-8 严格优先、GBK 回退（旧 ANSI 工程），并返回原编码供就地回写 */
-function readProjectText(file: string): { text: string; encoding: TextEncoding } {
-  return decodeTextWithEncoding(fs.readFileSync(file));
+/** 读取工程文本（.cbp / .workspace）：UTF-8 严格优先、GBK 回退，并返回编码/BOM 供就地回写 */
+function readProjectText(file: string): ProjectTextFile {
+  return readProjectTextFile(file);
 }
 
-/** 按原编码写回工程文本（避免把旧 ANSI 工程静默转成 UTF-8 后声明与内容不一致） */
-function writeProjectText(file: string, text: string, encoding: TextEncoding): void {
-  writeFileAtomicSync(file, encodeText(text, encoding));
+/** 按原编码/BOM 写回工程文本（避免把旧 ANSI 工程或 BOM 状态静默改掉） */
+function writeProjectText(file: string, text: string, meta: ProjectTextMeta): void {
+  writeProjectTextFile(file, text, meta);
   projectChangeTracker.remember(file);
 }
 
@@ -5134,7 +5135,10 @@ async function exportTargetAsProject(targetTitleArg?: unknown, projectFilenameAr
   });
   if (!save) return;
   const exported = buildTargetExportProject(project, targetTitle);
-  writeFileAtomicSync(save.fsPath, serializeProject(exported), 'utf-8');
+  const meta: ProjectTextMeta = tryReadProjectTextFile(save.fsPath)
+    ?? tryReadProjectTextFile(project.filename)
+    ?? { encoding: 'utf-8', bom: false };
+  writeProjectTextFile(save.fsPath, serializeProject(exported, { encoding: meta.encoding }), meta);
   outputChannel.info(logT('[Code::Blocks] Exported the project from the target: {0} (target {1}, {2} file(s))', save.fsPath, targetTitle, exported.files.length));
   const pick = await vscode.window.showInformationMessage(i18n.t('Project exported ({0} file(s))', exported.files.length), i18n.t('Open'), i18n.t('Later'));
   if (pick === i18n.t('Open')) {
@@ -7394,7 +7398,7 @@ function removeUnitFromCbp(cbpPath: string, relativeFilename: string): void {
   const src = readProjectText(cbpPath);
   const result = removeUnitFromCbpText(src.text, relativeFilename);
   if (!result.removed) throw new Error(i18n.t('File "{0}" not found in the .cbp', relativeFilename));
-  writeProjectText(cbpPath, result.text, src.encoding);
+  writeProjectText(cbpPath, result.text, src);
 }
 
 /** 设置 .cbp 中指定文件的 <Option compile/link> 值（无则新增；启用 = 删除 = 缺省） */
@@ -7404,7 +7408,7 @@ function setUnitOptionInCbp(cbpPath: string, relativeFilename: string, opt: 'com
     throw new Error(i18n.t('File "{0}" not found in the .cbp', relativeFilename));
   }
   const result = setUnitOptionInCbpText(src.text, relativeFilename, opt, enable);
-  if (result.changed) writeProjectText(cbpPath, result.text, src.encoding);
+  if (result.changed) writeProjectText(cbpPath, result.text, src);
 }
 
 /** 添加文件到项目（参考 Code::Blocks cbProject::AddFile） */
@@ -7599,7 +7603,7 @@ async function renameProjectFile(project: Project, file: ProjectFile): Promise<v
     const src = readProjectText(project.filename);
     const { text, replaced } = renameUnitInCbpText(src.text, oldRel, newRel);
     if (replaced) {
-      writeProjectText(project.filename, text, src.encoding);
+      writeProjectText(project.filename, text, src);
       cbpUpdated = true;
       outputChannel.info(logT('[Code::Blocks] File renamed: {0} → {1}', oldRel, newRel));
     }
@@ -7826,7 +7830,7 @@ function writeUnitsToCbp(cbpPath: string, units: string[]): void {
     if (!/<Project\b/.test(src.text)) throw new Error(i18n.t('Cannot find the </Project> node'));
     return;
   }
-  writeProjectText(cbpPath, next, src.encoding);
+  writeProjectText(cbpPath, next, src);
 }
 
 /** P6：编译器实例结果缓存（键 = id + masterPath + compilerPrograms；配置变化自动换键重建）。
@@ -9790,7 +9794,7 @@ async function editWorkspaceDependencies(projectFilenameArg?: unknown): Promise<
   }
   if (updated !== src.text) {
     try {
-      writeProjectText(wsFile, updated, src.encoding);
+      writeProjectText(wsFile, updated, src);
     } catch (err) {
       vscode.window.showErrorMessage(i18n.t('Failed to write the .workspace: {0}', (err as Error).message));
       return;

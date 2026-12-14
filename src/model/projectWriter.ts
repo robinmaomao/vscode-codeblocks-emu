@@ -6,8 +6,9 @@
  * 原始 XML 节点（rawProject）透传，保证「往返」不丢失。
  */
 import { Project, BuildTarget, TargetType, ProjectFile, OptionsRelationType, LinkerExecutableOption, EnvVariable, PLATFORM_ALL, MakeCommandsMap } from './types';
-import { escapeXmlText, formatXmlAttr } from './xml';
+import { escapeXmlText, formatXmlAttr, xmlDeclaration } from './xml';
 import { defaultCompile, defaultLink, shouldWriteCompilerVar } from './fileTypes';
+import type { TextEncoding } from '../tools/encoding';
 
 function unix(p: string): string {
   return p.replace(/\\/g, '/');
@@ -561,10 +562,15 @@ function sameProjectPath(a: string, b: string): boolean {
   return process.platform === 'win32' ? na.toLowerCase() === nb.toLowerCase() : na === nb;
 }
 
+export interface ProjectSerializeOptions {
+  /** XML 声明中的编码；必须与最终写盘编码一致（默认 UTF-8） */
+  encoding?: TextEncoding;
+}
+
 /** 将 Project 模型序列化为 .cbp XML 文本 */
-export function serializeProject(project: Project): string {
+export function serializeProject(project: Project, options: ProjectSerializeOptions = {}): string {
   const L: string[] = [];
-  L.push('<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>');
+  L.push(xmlDeclaration(options.encoding));
   L.push('<CodeBlocks_project_file>');
   L.push('\t<FileVersion major="1" minor="6" />');
   L.push('\t<Project>');

@@ -8,16 +8,14 @@ import type { Workspace } from '../model/types';
 import { ProjectParser, WorkspaceParser } from '../model/parser';
 import { serializeProject } from '../model/projectWriter';
 import { setProjectDependencies } from '../model/workspaceWriter';
-import { decodeTextWithEncoding, encodeText, TextEncoding } from '../tools/encoding';
+import { ProjectTextFile, readProjectTextFile, writeProjectTextFile } from '../model/projectTextFile';
+import { TextEncoding } from '../tools/encoding';
 import { readFileSignature } from '../project/projectChangeTracker';
 import { fail } from './types';
 
 export type { Workspace };
 
-export interface ProjectText {
-  text: string;
-  encoding: TextEncoding;
-}
+export type ProjectText = ProjectTextFile;
 
 /** 校验并规范化 .cbp 路径（必须已存在且是文件） */
 export function requireCbpPath(cbp: string | undefined): string {
@@ -49,27 +47,20 @@ export function requireWorkspacePath(workspace: string | undefined): string {
   return abs;
 }
 
-/** 读取工程文本并识别原编码（GBK 工程写回后不会变成 UTF-8） */
+/** 读取工程文本并识别原编码/BOM（GBK 工程写回后不会变成 UTF-8） */
 export function readProjectText(file: string): ProjectText {
-  let buf: Buffer;
   try {
-    buf = fs.readFileSync(file);
+    return readProjectTextFile(file);
   } catch (err) {
     fail('io-error', `Failed to read ${file}: ${(err as Error).message}`);
   }
-  const decoded = decodeTextWithEncoding(buf);
-  return { text: decoded.text, encoding: decoded.encoding };
 }
 
 /** 原子写：同目录临时文件 + rename（避免 watcher 读到半个文件） */
-export function writeTextAtomic(file: string, text: string, encoding: TextEncoding): void {
-  const dir = path.dirname(file);
-  const tmp = path.join(dir, `.${path.basename(file)}.${process.pid}.${Date.now()}.tmp`);
+export function writeTextAtomic(file: string, text: string, encoding: TextEncoding, bom = false): void {
   try {
-    fs.writeFileSync(tmp, encodeText(text, encoding));
-    fs.renameSync(tmp, file);
+    writeProjectTextFile(file, text, { encoding, bom });
   } catch (err) {
-    try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch { /* 清理失败不掩盖原始错误 */ }
     fail('io-error', `Failed to write ${file}: ${(err as Error).message}`);
   }
 }
@@ -109,8 +100,8 @@ export function saveProject(project: Project, opts: SaveProjectOptions = {}): vo
       hint: 'Re-open the project in VS Code, or pass force: true to overwrite.',
     });
   }
-  const { encoding } = readProjectText(file);
-  writeTextAtomic(file, serializeProject(project), encoding);
+  const { encoding, bom } = readProjectText(file);
+  writeTextAtomic(file, serializeProject(project, { encoding }), encoding, bom);
 }
 
 export interface WriteGuard {
@@ -133,9 +124,9 @@ export function signatureChanged(file: string, guard: WriteGuard): boolean {
 /** 修改 .workspace 的工程依赖（定点改写，保留原格式） */
 export function updateWorkspaceDependencies(file: string, projectFilename: string, deps: string[]): boolean {
   const abs = requireWorkspacePath(file);
-  const { text, encoding } = readProjectText(abs);
+  const { text, encoding, bom } = readProjectText(abs);
   const next = setProjectDependencies(text, projectFilename, deps);
   if (next === null) return false;
-  if (next !== text) writeTextAtomic(abs, next, encoding);
+  if (next !== text) writeTextAtomic(abs, next, encoding, bom);
   return true;
 }

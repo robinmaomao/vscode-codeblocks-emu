@@ -163,7 +163,7 @@ code --extensionDevelopmentPath="." --disable-extensions --new-window
 
 | 命令 | 说明 |
 |------|------|
-| Save Project | 把当前内存模型写回 `.cbp`（平时编辑即落盘，此处为显式保存兜底） |
+| Save Project | 把当前内存模型按原编码/BOM 写回 `.cbp`（canonical 的 XML 声明同步实际编码；平时编辑即落盘，此处为显式保存兜底） |
 | Close Project | 关闭工程（从侧栏卸载，不删除磁盘文件；无强制确认，对齐 CB） |
 | Add Files... | 向 `.cbp` 添加文件 |
 | Add Files Recursively... | 选目录递归收录源文件（过滤 `.git`/`obj`/`bin`/`*.cbp`）；多构建目标时询问归属（对齐 CB） |

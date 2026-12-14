@@ -34,7 +34,7 @@ export function editProject(cbp: string, ops: EditOp[], opts: EditProjectOptions
   const guard = captureSignature(cbp);
 
   if (format === 'preserve' && isPreserveCapable(ops)) {
-    const { text, encoding } = readProjectText(cbp);
+    const { text, encoding, bom } = readProjectText(cbp);
     let next = text;
     const changed: EditChange[] = [];
     for (const op of ops) {
@@ -50,11 +50,12 @@ export function editProject(cbp: string, ops: EditOp[], opts: EditProjectOptions
       if (!opts.force && signatureChanged(cbp, guard)) {
         fail('external-modified', `The project file was modified while editing: ${cbp}`);
       }
-      writeTextAtomic(cbp, next, encoding);
+      writeTextAtomic(cbp, next, encoding, bom);
     }
     return { ok: true, cbp, format, written: !opts.dryRun && next !== text, changed, warnings: [], preview: opts.dryRun ? next : undefined };
   }
 
+  const sourceEncoding = opts.dryRun ? readProjectText(cbp).encoding : undefined;
   const project: Project = JSON.parse(JSON.stringify(loadProject(cbp))) as Project;
   const outcome = applyEdits(project, ops, { allowScripts: opts.allowScripts });
   const warnings = [...outcome.warnings];
@@ -76,6 +77,6 @@ export function editProject(cbp: string, ops: EditOp[], opts: EditProjectOptions
     written: !opts.dryRun && outcome.changed.length > 0,
     changed: outcome.changed,
     warnings,
-    preview: opts.dryRun ? serializeProject(project) : undefined,
+    preview: opts.dryRun ? serializeProject(project, { encoding: sourceEncoding }) : undefined,
   };
 }

@@ -230,7 +230,7 @@ const projectEdit: ToolDefinition = {
 
     // preserve：只有 compile/link 定点改写，直接对磁盘文本操作
     if (format === 'preserve' && isPreserveCapable(ops)) {
-      const { text, encoding } = readProjectText(cbp);
+      const { text, encoding, bom } = readProjectText(cbp);
       let next = text;
       const changed: EditChange[] = [];
       for (const op of ops) {
@@ -246,7 +246,7 @@ const projectEdit: ToolDefinition = {
         if (!input.force && ctx.isExternallyModified?.(cbp)) {
           fail('external-modified', `The project file was modified outside the editor: ${cbp}`, { hint: 'Pass force: true to overwrite.' });
         }
-        writeTextAtomic(cbp, next, encoding);
+        writeTextAtomic(cbp, next, encoding, bom);
         await ctx.reloadProject?.(cbp);
       }
       return { ok: true, cbp, format, written: !dryRun && next !== text, changed, warnings: [], ...(dryRun ? { preview: next } : {}) };

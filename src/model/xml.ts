@@ -10,6 +10,8 @@
  * （`A&B`），磁盘文本里是**编码后**的 `A&amp;B`。两边混用会导致找不到节点或写出非法 XML。
  */
 
+import type { TextEncoding } from '../tools/encoding';
+
 const NAMED_ENTITIES: Record<string, string> = {
   amp: '&',
   lt: '<',
@@ -17,6 +19,39 @@ const NAMED_ENTITIES: Record<string, string> = {
   quot: '"',
   apos: "'",
 };
+
+/** XML 声明中的 charset 名称（与落盘编码保持一致） */
+export function xmlCharset(encoding: TextEncoding = 'utf-8'): string {
+  return encoding === 'gbk' ? 'GBK' : 'UTF-8';
+}
+
+/** 生成 canonical 文件头；编码必须与最终写出的字节一致 */
+export function xmlDeclaration(encoding: TextEncoding = 'utf-8'): string {
+  return `<?xml version="1.0" encoding="${xmlCharset(encoding)}" standalone="yes" ?>`;
+}
+
+/**
+ * 把已有 XML 声明的 encoding 改为实际写盘编码。
+ * canonical 内容通常已由序列化器写好；这里用于「按目标文件原编码回写」的兜底。
+ */
+export function ensureXmlDeclarationEncoding(text: string, encoding: TextEncoding): string {
+  const match = /^(\s*<\?xml\b)([\s\S]*?)(\?>)/i.exec(text);
+  if (!match || match.index === undefined) return text;
+  const [whole, open, body, close] = match;
+  const label = xmlCharset(encoding);
+  let nextBody: string;
+  if (/\bencoding\s*=/i.test(body)) {
+    nextBody = body.replace(/(\bencoding\s*=\s*)(["'])[^"']*\2/i, `$1$2${label}$2`);
+  } else {
+    // 无 encoding 时插在 standalone 之前，保持 XML 声明的伪属性顺序
+    const standalone = /\s+standalone\s*=/i.exec(body);
+    nextBody = standalone
+      ? `${body.slice(0, standalone.index)} encoding="${label}"${body.slice(standalone.index)}`
+      : `${body.replace(/\s+$/, '')} encoding="${label}"`;
+  }
+  const next = `${open}${nextBody}${close}`;
+  return text.slice(0, match.index) + next + text.slice(match.index + whole.length);
+}
 
 /**
  * 转义 XML 属性值（与 TinyXML `EncodeString` 一致）。

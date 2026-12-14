@@ -13,7 +13,7 @@ import { Project } from '../model/types';
 import { WorkspaceParser } from '../model/parser';
 import { serializeProject } from '../model/projectWriter';
 import { buildWorkspaceEntries, serializeWorkspace } from '../model/workspaceSerializer';
-import { writeFileAtomicSync } from '../model/atomicWrite';
+import { ProjectTextMeta, tryReadProjectTextFile, writeProjectTextFile } from '../model/projectTextFile';
 import { ProjectChangeTracker } from '../project/projectChangeTracker';
 
 export interface WorkspaceCommandDeps {
@@ -115,7 +115,11 @@ export async function saveProjectAs(deps: WorkspaceCommandDeps): Promise<void> {
   const wasActive = norm(deps.getActiveProject()?.filename ?? '') === norm(oldFilename);
   try {
     const exported: Project = { ...project, filename: target, basePath: path.dirname(target) };
-    writeFileAtomicSync(target, serializeProject(exported), 'utf-8');
+    // 覆盖已有目标时沿用目标编码/BOM；新目标继承源工程风格
+    const meta: ProjectTextMeta = tryReadProjectTextFile(target)
+      ?? tryReadProjectTextFile(project.filename)
+      ?? { encoding: 'utf-8', bom: false };
+    writeProjectTextFile(target, serializeProject(exported, { encoding: meta.encoding }), meta);
     deps.closePanels(project);
     deps.projectChangeTracker.forget(oldFilename);
     deps.setOpenProjects(deps.getOpenProjects().filter((p) => norm(p.filename) !== norm(oldFilename)));
@@ -175,7 +179,10 @@ export async function saveWorkspace(deps: WorkspaceCommandDeps, saveAs = false):
   try {
     const base = path.dirname(file);
     const entries = buildWorkspaceEntries(base, projects, deps.getWorkspaceDeps(), deps.getActiveProject()?.filename);
-    writeFileAtomicSync(file, serializeWorkspace(title, entries), 'utf-8');
+    // 覆盖已有 .workspace 时沿用原编码/BOM；新建时默认 UTF-8 无 BOM
+    const meta: ProjectTextMeta = tryReadProjectTextFile(file)
+      ?? { encoding: 'utf-8', bom: false };
+    writeProjectTextFile(file, serializeWorkspace(title, entries, { encoding: meta.encoding }), meta);
     deps.setOpenedWorkspaceFile(file);
     deps.workspaceChangeTracker.remember(file);
     deps.refreshProjectUi();
@@ -227,7 +234,7 @@ export async function openDefaultWorkspace(deps: WorkspaceCommandDeps): Promise<
     if (answer !== create) return;
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      writeFileAtomicSync(file, serializeWorkspace('Default workspace', []), 'utf-8');
+      writeProjectTextFile(file, serializeWorkspace('Default workspace', []), { encoding: 'utf-8', bom: false });
     } catch (err) {
       vscode.window.showErrorMessage(i18n.t('Failed to create the default workspace: {0}', (err as Error).message));
       return;

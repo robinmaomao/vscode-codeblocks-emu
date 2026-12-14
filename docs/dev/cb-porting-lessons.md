@@ -110,13 +110,15 @@ Select-String -Path codeblocks-src/src/src/projectoptionsdlg.cpp -Pattern 'wxStr
 `preserve`（最小 diff）模式：只允许 `scope=file` + `field=compile|link` 的 `set`；不建模，
 用 `src/model/xmlText.ts` 扫描器按**精确标签名 + 解码后的 filename**定位，只改目标片段；
 未命中的字节（未知节点、注释、缩进、CRLF）保持不变。其它编辑仍降级 canonical 并 warning。
+`preserve` 不重写 XML 声明；声明同步只在 canonical / 完整 workspace 保存时发生。
 
 有意差异（不要当成 bug 改回去）：
 
 - CB 会丢弃未建模的项目/目标/Unit Option 与注释；扩展保留并透传（数据安全优先）。
 - CB `def_file` 的写出条件误用了 `GetDynamicLibImportFilename()`；扩展按“设置了
   `def_file` 就写”处理，不复制该笔误。
-- 扩展 canonical 写盘沿用原文件编码（`projectStore`），不强制 UTF-8；CB 固定 UTF-8。
+- 扩展所有 `.cbp` / `.workspace` 写入沿用原文件编码与 UTF-8 BOM 状态；canonical 的 XML
+  声明同步写成实际编码（`UTF-8` / `GBK`），新文件默认 UTF-8 无 BOM；CB 固定 UTF-8。
 - 未知节点固定在已知节点之后输出（内容不丢，相对位置可能与手写文件不同）。
 
 ## 4. 有意保留的差异（改回去之前先读这节）

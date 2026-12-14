@@ -12,7 +12,7 @@
  *     `OutputLineDecoder`      —— **按完整行**逐行判定编码（流式安全），供构建/脚本/工具输出使用；
  *     行级输出统一经 `stripAnsi` 清理颜色转义（`-fdiagnostics-color=always` 不再破坏诊断正则）；
  *  3. `decodeTextWithEncoding` /
- *     `encodeText`             —— 读写 `.cbp` 等文本文件时保留原编码（旧 ANSI 工程不被静默转码）。
+ *     `encodeText`             —— 读写 `.cbp` 等文本文件时保留原编码与 UTF-8 BOM（旧 ANSI 工程不被静默转码）。
  */
 
 import { spawnSync } from 'child_process';
@@ -137,14 +137,15 @@ export class OutputLineDecoder {
 /**
  * 读取文本文件并判定编码：UTF-8（含 BOM）严格优先，失败回退 GBK。
  * 用于 `.cbp`/`.workspace`：旧工程可能按 ANSI 保存，直接 utf-8 读会把中文标题/路径读成乱码。
+ * `bom` 记录原文件是否带 UTF-8 BOM，供原子回写时原样恢复。
  */
-export function decodeTextWithEncoding(buf: Buffer): { text: string; encoding: TextEncoding } {
+export function decodeTextWithEncoding(buf: Buffer): { text: string; encoding: TextEncoding; bom: boolean } {
   const hasBom = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
   const body = hasBom ? buf.subarray(3) : buf;
   try {
-    return { text: utf8Fatal.decode(body), encoding: 'utf-8' };
+    return { text: utf8Fatal.decode(body), encoding: 'utf-8', bom: hasBom };
   } catch {
-    return { text: gbkLoose.decode(body), encoding: 'gbk' };
+    return { text: gbkLoose.decode(body), encoding: 'gbk', bom: false };
   }
 }
 
@@ -157,9 +158,15 @@ function iconvLib(): typeof import('iconv-lite') | undefined {
   }
 }
 
-/** 按指定编码编码文本（非 UTF-8 时用 iconv，失败回退 UTF-8） */
-export function encodeText(text: string, encoding: TextEncoding): Buffer {
-  if (encoding === 'utf-8') return Buffer.from(text, 'utf-8');
+/**
+ * 按指定编码编码文本（非 UTF-8 时用 iconv，失败回退 UTF-8）。
+ * `bom` 仅对 UTF-8 生效；用于保持原文件「有 BOM / 无 BOM」状态。
+ */
+export function encodeText(text: string, encoding: TextEncoding, options: { bom?: boolean } = {}): Buffer {
+  if (encoding === 'utf-8') {
+    const body = Buffer.from(text, 'utf-8');
+    return options.bom ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), body]) : body;
+  }
   const iconv = iconvLib();
   if (!iconv) return Buffer.from(text, 'utf-8');
   try {

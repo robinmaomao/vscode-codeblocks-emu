@@ -11,11 +11,12 @@
 - **结构扫描器**：新增 `src/model/xmlText.ts`，做引号、注释、CDATA、处理指令感知的标签定位与属性读写，替代分散的正则改写；Unit / workspace 依赖写回只改目标片段，未命中的字节保持不变。
 - **canonical 序列化**：`projectWriter` 严格对齐 `ProjectLoader::ExportTargetAsProject`——项目/目标/Unit 的元素顺序、默认值省略规则、`CommandsOnly` 不写输出块、Unit 按文件名排序、`UnitsGlob` 原位透传、Extensions 排序并跳过空元素；注释与未知节点保留。
 - **边界修复**：不再误命中 `<UnitsGlob>`、插件数据内嵌套的 `<Unit>`；workspace 依赖写回兼容单引号、实体、单行与 CRLF；`preserve` 模式除目标 `compile` / `link` 片段外逐字节相同。
-- **有意差异**：CB 会丢弃未建模节点与注释，扩展保留以避免破坏插件数据；不复刻 CB `def_file` 依赖 `imp_lib` 的条件笔误；写盘沿用原文件编码（CB 固定 UTF-8）。
-- **测试**：新增 `test-xml-text`（18）、`test-writer-cb-order`（26）；更新 Unit / workspace / roundtrip / unknown-node 回归。
+- **有意差异**：CB 会丢弃未建模节点与注释，扩展保留以避免破坏插件数据；不复刻 CB `def_file` 依赖 `imp_lib` 的条件笔误。
+- **编码/BOM 收口**：所有 `.cbp` / `.workspace` 写入沿用原 UTF-8/GBK 与 BOM；canonical 的 XML 声明同步实际编码，新文件默认 UTF-8 无 BOM（CB 固定 UTF-8）。
+- **测试**：新增 `test-xml-text`（18）、`test-writer-cb-order`（26）、`test-project-encoding`（36）；更新 Unit / workspace / roundtrip / unknown-node 回归。
 - **文档**：更新架构、移植经验、决策（D-23）、进度与使用说明；新增本版发布说明与测试报告。
 - **未改变**：命令 **142** / 设置 **99** / 视图 6 / 键位 34；`preserve` 的启用/禁用语义不变。
-- 验证：契约 **3/3**（44 + 6 + 795）、无头 **TOTAL=241 / FAIL=0 / SKIP=1**、打包冒烟 **17** 断言、发布页 **30** pass；本地安装 0.10.3 通过。
+- 验证：契约 **3/3**（44 + 6 + 803）、无头 **TOTAL=243 / FAIL=0 / SKIP=1**、打包冒烟 **17** 断言、发布页 **30** pass；本地安装 0.10.3 通过。
 
 ## 0.10.2 — 2026-12-01
 

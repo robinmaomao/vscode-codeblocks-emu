@@ -7,7 +7,8 @@
  */
 import * as path from 'path';
 import { Project } from './types';
-import { formatXmlAttr } from './xml';
+import { formatXmlAttr, xmlDeclaration } from './xml';
+import type { TextEncoding } from '../tools/encoding';
 
 export interface WorkspaceProjectEntry {
   /** 相对 .workspace 目录的路径（正斜杠） */
@@ -44,10 +45,19 @@ export function buildWorkspaceEntries(
   });
 }
 
+export interface WorkspaceSerializeOptions {
+  /** XML 声明中的编码；必须与最终写盘编码一致（默认 UTF-8） */
+  encoding?: TextEncoding;
+}
+
 /** 序列化为完整 `.workspace` XML 文本 */
-export function serializeWorkspace(title: string, projects: WorkspaceProjectEntry[]): string {
+export function serializeWorkspace(
+  title: string,
+  projects: WorkspaceProjectEntry[],
+  options: WorkspaceSerializeOptions = {},
+): string {
   const L: string[] = [];
-  L.push('<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>');
+  L.push(xmlDeclaration(options.encoding));
   L.push('<CodeBlocks_workspace_file>');
   L.push(`\t<Workspace ${formatXmlAttr('title', title)}>`);
   for (const p of projects) {
