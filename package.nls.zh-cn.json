@@ -178,6 +178,7 @@
   "configuration.codeblocks.clangd.excludeDirs.description": "写入 If.PathExclude：这些目录名（相对工程树，如 obj / bin / Debug）下的文件不套用本工程片段。默认空（不排除）。调试产物目录通常没有分析价值，排除后可减少 clangd 的无谓处理",
   "configuration.codeblocks.clangd.extraConfig.description": "附加到每个工程片段的自由 YAML（作为同作用域的后置片段，可覆盖扩展写入的任意键，例如 Diagnostics: MissingIncludes: Strict 或 Completion: ArgumentLists: Delimiters）。扩展会自动为它加上本工程的作用域 If，无需自己写 If。注意：YAML 语法错误会让 clangd 丢弃整个 config.yaml（含扩展片段），请确保缩进用空格、不要写 --- 分隔行",
   "configuration.codeblocks.clangd.forcedIncludes.description": "clangd 分析头文件时强制预包含的基础头文件名（按 include 搜索目录查找，存在则加 -include）。默认 global.h（typedef/macro/sfr/clib 基础上下文），不要用 include.h 这类「包含所有头文件」的主头文件，否则会对被它包含的头文件造成递归包含、产生大量误报",
+  "configuration.codeblocks.clangd.headerMacroContext.description": "自动从每个工程的源文件公共前置头推导头文件宏上下文：预处理公共前置头，只保留头文件 #if/#ifdef/#elif 实际使用的宏，生成仅含 #define（不含 #include）的上下文头注入 header fallback。这样单独打开头文件时，宏关闭的代码区域与真实源文件上下文一致。auto = 开启（默认）；off = 关闭，仅使用 forcedIncludes",
   "configuration.codeblocks.clangd.headerInsertion.description": "写入 Completion.HeaderInsertion（接受补全时是否自动插入 #include）：never = 从不插入（默认，避免在嵌入式工程里插入不存在的头文件）；iwyu = clangd 默认行为（按需插入所属头文件）；omit = 本键不写入配置，交给 clangd 默认值或你自己的配置决定",
   "configuration.codeblocks.clangd.indexBackground.description": "写入 Index.Background（后台索引）：default = 不写该键（clangd 默认 build）；skip = 不为工程文件建后台索引（大 SDK 可显著降低 clangd 的 CPU/内存占用，代价是跨文件跳转/引用查找变弱）；build = 显式开启",
   "configuration.codeblocks.clangd.indexStandardLibrary.description": "写入 Index.StandardLibrary（是否预索引标准库以在空文件里补全 std 符号）：default = 不写该键（clangd 默认开启）；false = 关闭（裸机/嵌入式无标准库时可省内存）；true = 显式开启",

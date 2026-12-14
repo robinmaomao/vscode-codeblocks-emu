@@ -436,7 +436,7 @@ code --extensionDevelopmentPath="." --disable-extensions --new-window
 - **Build Log 视图**：来源由设置 `codeblocks.clangd.buildLogDiagnostics` 决定：
   - `build`（默认）：构建引擎的完整诊断，覆盖所有编译文件；
   - `clangd`：clangd 诊断（仅打开过的文件，构建后可能不完整/滞后）。
-- **头文件补全/跳转**：自动为头文件注入回退编译 flag（`-I`、`-isystem`、`--target`），并在存在 `include.h` 时强制预包含（避免 `unknown type name u8/u16` 之类误报）。
+- **头文件补全/跳转**：自动为头文件注入回退编译 flag（`-I`、`-isystem`、`--target`），并自动推导**头文件宏上下文**：从本工程真实源文件的公共前置头（如 `include.h`）出发，用工程编译器展开宏，生成仅含 `#define` 的缓存上下文头并 `-include` 注入（不直接包含前置头，避免递归包含）。因此 `config.h` 等功能宏在单独打开的头文件里也能正确参与 `#if` / inactive regions 判定；找不到公共前置头或展开失败时自动回退，不影响 `forcedIncludes` 的类型上下文。设置 `codeblocks.clangd.headerMacroContext = off` 可关闭该自动推导。
 - **未使用头文件提示**：默认关闭（片段写入 `Diagnostics.UnusedIncludes: None`）；改为 `strict` 可让 clangd 提示未使用的 `#include`，设为 `omit` 则该键不写入、交给 clangd 默认值（clangd 17+ 为 `strict`）或你自己的配置。
 - **补全不自动插入头文件**：默认 `Completion.HeaderInsertion: Never` —— clangd 默认 `IWYU` 会在接受补全时自动插入符号所属的 `#include`（嵌入式/裸机工程常无对应标准头可插），扩展默认关闭该行为；设置 `codeblocks.clangd.headerInsertion` 可切回 `iwyu` 或 `omit`（不写该键，交给你自己的配置）。
 - **头文件诊断默认整体压制**：嵌入式 SDK 的头文件普遍不自包含，单独打开时会缺上下文产生大量 `unknown type name` / `too many errors` 误报，因此默认（`codeblocks.clangd.suppressHeaderDiagnostics = true`）把头文件的全部诊断压掉。**代价**：编辑头文件时也不会看到任何错误提示（`.c` 源文件的诊断不受影响）。若你更看重头文件诊断、能接受误报，可把该设置改为 `false`。
@@ -723,6 +723,7 @@ Build Log 视图位于**底部 Panel**（打开方式：`Ctrl+J` 后选择「Bui
 | `codeblocks.clangd.buildLogDiagnostics` | `build` | 检测到 clangd 时 Build Log 的诊断来源：`build` = 构建引擎完整诊断（默认，覆盖所有编译文件）；`clangd` = clangd 诊断（仅打开过的文件，可能不完整）。无论哪种，Problems 面板都由 clangd 产出 |
 | `codeblocks.clangd.restartOnActiveProjectSwitch` | `true` | 切换活动工程且编译数据库实际变化（存在共享文件）时，是否重启 clangd 让已打开文件立即按新活动工程编译命令重新分析。重启会触发 clangd 重索引，若嫌频繁可关闭；**仅作用于切换活动工程**——编译器设置（`compilerId`/`masterPath`/`compilerPrograms`）变化时会无条件重启 |
 | `codeblocks.clangd.forcedIncludes` | `["global.h"]` | clangd 分析头文件时强制预包含的基础头文件名（按 include 搜索目录查找，存在则加 `-include`）。默认 `global.h`（typedef/macro/sfr/clib 基础上下文）；勿用 `include.h` 这类「包含所有头文件」的主头文件，否则会对被它包含的头文件造成递归包含、产生大量误报 |
+| `codeblocks.clangd.headerMacroContext` | `auto` | 自动推导头文件宏上下文：识别源文件的公共前置头，用工程编译器展开，只注入头文件 `#if`/`#ifdef` 实际使用的宏（生成仅含 `#define` 的缓存头，不包含前置头）。`auto` = 开启（默认）；`off` = 关闭，仅使用 `forcedIncludes`。多工程根目录重叠且宏上下文不同会自动跳过，避免宏串味 |
 | `codeblocks.clangd.suppressedWarnings` | `["-Wunused-function", "redefinition_different_typedef"]` | 在 clangd 诊断中压制的诊断（写入 `Diagnostics.Suppress`；支持 `-W` 组名或 clangd 诊断名）。默认压制两项嵌入式 SDK 跨界误报：静态函数编译期断言未使用（`-Wunused-function`）与 SDK 头文件 vs 工具链系统头的 typedef 冲突（`__int32_t` 等）；移除对应项即恢复显示 |
 | `codeblocks.clangd.suppressHeaderDiagnostics` | `true` | 压制头文件（`.h`）单独分析时的全部诊断。嵌入式 SDK 头文件不自包含，单独打开时缺上下文会产生大量 `unknown type name` 等误报；`.c` 文件诊断不受影响 |
 | `codeblocks.clangd.unusedIncludes` | `none` | 写入 `Diagnostics.UnusedIncludes`：`none` = 关闭未使用头文件提示（默认）；`strict` = 让 clangd 提示；`omit` = 不写该键（交 clangd 默认值 —— 17+ 为 `strict` —— 或你自己的配置） |

@@ -1322,6 +1322,15 @@
             ],
             "description": "%configuration.codeblocks.clangd.forcedIncludes.description%"
           },
+          "codeblocks.clangd.headerMacroContext": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "off"
+            ],
+            "default": "auto",
+            "description": "%configuration.codeblocks.clangd.headerMacroContext.description%"
+          },
           "codeblocks.clangd.suppressedWarnings": {
             "type": "array",
             "items": {

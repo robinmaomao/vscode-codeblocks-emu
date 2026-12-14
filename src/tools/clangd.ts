@@ -375,6 +375,11 @@ export interface ClangdScopeConfig {
   databaseDir: string;
   /** 头文件（无编译命令）的回退编译 flag：-I / -isystem / --target 等独立 argv 元素 */
   headerFlags?: string[];
+  /**
+   * 额外的头文件宏上下文片段（按工程根隔离）。每个片段只追加 `-include <context>`，
+   * 依赖 clangd 对多个匹配片段的 CompileFlags.Add 合并语义；上下文头只含 #define，不含 #include。
+   */
+  headerContexts?: { pathMatch: string; flags: string[] }[];
   /** 需要压制的诊断（-W 组名或 clangd 诊断名，如 -Wunused-function / redefinition_different_typedef，写入主片段 Diagnostics.Suppress） */
   suppressedWarnings?: string[];
   /** 是否在头文件中压制全部诊断（SDK 头文件不自包含，单独分析必然产生大量误报） */
@@ -505,6 +510,20 @@ function buildScopeFragment(s: ClangdScopeConfig, marker: { begin: string; end: 
     if (s.suppressHeaderDiagnostics) {
       lines.push('Diagnostics:');
       lines.push("  Suppress: '*'");
+    }
+  }
+  // 每工程宏上下文：只叠加 -include <generated context>，不包含前置头（避免递归包含）。
+  // clangd 合并多个匹配片段的 CompileFlags.Add（实测 23.x；片段层再加一层防御：空 flags 不写）。
+  for (const hc of s.headerContexts ?? []) {
+    const hcFlags = asStringArray(hc.flags);
+    if (!hc.pathMatch || !hcFlags.length) continue;
+    lines.push('---');
+    lines.push('If:');
+    lines.push(`  PathMatch: ${yamlSingleQuote(hc.pathMatch)}`);
+    lines.push('CompileFlags:');
+    lines.push('  Add:');
+    for (const f of hcFlags) {
+      lines.push(`    - ${f}`);
     }
   }
   // 用户自由 YAML：后置片段（同一作用域），因此可覆盖上面扩展写入的任意键

@@ -85,7 +85,8 @@ import * as i18n from './i18n';
 import { clearBackticksCache, CommandGenerator } from './compiler/commandGenerator';
 import { OutputParser } from './build/outputParser';
 import { isCompilerUsable, renderInvalidCompilerMessage, renderTriedCompilerPaths, triedCompilerPaths } from './build/invalidCompiler';
-import { collectClangdEntries, writeClangdDatabase, CompileCommandEntry } from './build/compileCommands';
+import { collectClangdEntriesDetailed, writeClangdDatabase, CompileCommandEntry } from './build/compileCommands';
+import { buildHeaderContextVariants, createProjectHeaderMacroContext, extractHeaderPreprocessorFlags, pruneHeaderContextCache, HeaderMacroContextResult } from './tools/clangdHeaderContext';
 import { DiagnosticPublisher } from './build/diagnosticPublisher';
 import { asExcludePatterns, collectOutputDirs, excludeGlobsFor, isLegacyAutoGlob, mergeExcludePatterns, pairedLegacySearchGlobs, removeExcludePatterns } from './build/watcherExclude';
 import { detectClangd, queryCompilerSystemIncludes, queryCompilerTarget, resolveCompilerProgram, updateClangdUserConfig, clangdUserConfigPath, clearClangdDetectionCache, extraConfigWarnings, findStaleClangdFragments, listManagedFragments, cleanStaleClangdFragments, readClangdUserConfigText, preferClangdSource } from './tools/clangd';
@@ -351,6 +352,11 @@ let externalRefreshReason: 'file' | 'focus' = 'file';
 let lastFocusClangdRefreshAt = 0;
 /** 扩展自身写 config.yaml 的时间：配置 watcher 据此跳过自己写入产生的事件 */
 let lastSelfClangdConfigWriteAt = 0;
+/** 本次生成是否改写了头文件宏上下文（路径不变时需 didSave 让 clangd 重读） */
+let headerMacroContextChanged = false;
+/** 头文件宏上下文刷新去抖定时器（config.h / 公共前置头保存后触发） */
+let headerMacroContextRefreshTimer: NodeJS.Timeout | undefined;
+const HEADER_CONTEXT_EXTENSIONS = new Set(['.h', '.hh', '.hpp', '.hxx', '.h++', '.inl', '.inc', '.ipp', '.tpp']);
 
 /** clangd 扩展 ID（检测“是否接管 Problems 诊断”与扩展安装状态变化） */
 const CLANGD_EXTENSION_ID = 'llvm-vs-code-extensions.vscode-clangd';
@@ -366,6 +372,7 @@ let clangdExtensionPresent = false;
 const CLANGD_GENERATED_KEYS = [
   'codeblocks.clangd.enabled',
   'codeblocks.clangd.forcedIncludes',
+  'codeblocks.clangd.headerMacroContext',
   'codeblocks.clangd.suppressedWarnings',
   'codeblocks.clangd.suppressHeaderDiagnostics',
   'codeblocks.clangd.unusedIncludes',
@@ -2988,7 +2995,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(
     // 本地保存由 clangd 自己的 didSave 处理：记录时间窗，watcher 事件据此跳过重复刷新
     vscode.workspace.onWillSaveTextDocument((e) => recentLocalSaves.markSaved(normPath(e.document.uri.fsPath))),
-    vscode.workspace.onDidSaveTextDocument((d) => recentLocalSaves.markSaved(normPath(d.uri.fsPath))),
+    vscode.workspace.onDidSaveTextDocument((d) => {
+      recentLocalSaves.markSaved(normPath(d.uri.fsPath));
+      scheduleHeaderMacroContextRefresh(d.uri.fsPath);
+    }),
   );
   // watcher 按 clangd 扩展安装状态 / clangd.enabled / 自动刷新开关动态创建或销毁，
   // 未使用 clangd 的工作区不额外常驻递归 watcher。
@@ -6192,6 +6202,32 @@ function extractMultilibFlags(project: Project, target?: BuildTarget): string[] 
   return out;
 }
 
+/** 是否为当前打开工程的 C/C++ 头文件（用于保存后刷新宏上下文） */
+function isProjectHeaderForMacroContext(file: string): boolean {
+  if (!HEADER_CONTEXT_EXTENSIONS.has(path.extname(file).toLowerCase())) return false;
+  const key = normPath(file);
+  for (const p of openProjects) {
+    if (p.files.some((f) => normPath(f.absolutePath) === key)) return true;
+    const root = normPath(p.commonTopLevelPath || p.basePath).replace(/\/+$/, '');
+    if (root && (key === root || key.startsWith(root + '/'))) return true;
+  }
+  return false;
+}
+
+/** 工程头文件保存后刷新宏上下文（去抖；路径未变时只重写上下文头并让 clangd 重解析） */
+function scheduleHeaderMacroContextRefresh(file: string): void {
+  if (!isProjectHeaderForMacroContext(file)) return;
+  const cfg = vscode.workspace.getConfiguration('codeblocks');
+  if (cfg.get<string>('clangd.headerMacroContext', 'auto') === 'off') return;
+  if (cfg.get<boolean>('clangd.enabled', true) === false) return;
+  if (!openProjects.length) return;
+  if (headerMacroContextRefreshTimer) clearTimeout(headerMacroContextRefreshTimer);
+  headerMacroContextRefreshTimer = setTimeout(() => {
+    headerMacroContextRefreshTimer = undefined;
+    void generateClangdForWorkspace();
+  }, 500);
+}
+
 /**
  * 为整个工作区生成 clangd 所需的 compile_commands.json（写到工作区外的缓存目录），
  * 并更新用户级 clangd 配置（config.yaml，If.PathMatch 按工程树作用域指向缓存目录）。
@@ -6419,6 +6455,7 @@ async function generateClangdForWorkspaceInternal(interactive: boolean): Promise
   restartClangdReason = undefined;
   const fromSessionRestore = clangdGenerationFromRestore;
   clangdGenerationFromRestore = false;
+  headerMacroContextChanged = false;
   try {
     if (!extContext) return;
     const cfg = vscode.workspace.getConfiguration('codeblocks');
@@ -6456,6 +6493,13 @@ async function generateClangdForWorkspaceInternal(interactive: boolean): Promise
     const scopePaths: string[] = [];
     const includeCache = new Map<string, string[]>();
     const systemIncludesAll = new Set<string>();
+    const projectClangdData: Array<{
+      project: Project;
+      rawEntries: CompileCommandEntry[];
+      includeDirs: string[];
+      compilerC?: string;
+      compilerCpp?: string;
+    }> = [];
     let targetTriple: string | undefined;
     /** 第一个可用工程的 C 编译器路径（供 query-driver 提示与 CompileFlags 使用） */
     let firstCompilerPath: string | undefined;
@@ -6480,12 +6524,20 @@ async function generateClangdForWorkspaceInternal(interactive: boolean): Promise
           for (const d of systemIncludes) systemIncludesAll.add(path.normalize(d));
         }
         // 同一文件只保留一条（活动工程优先，因其排在最前）
-        for (const e of collectClangdEntries(p, compiler, outputChannel, systemIncludes ?? [])) {
+        const collected = collectClangdEntriesDetailed(p, compiler, outputChannel, systemIncludes ?? []);
+        for (const e of collected.entries) {
           const key = path.normalize(e.file).toLowerCase();
           if (seenFiles.has(key)) continue;
           seenFiles.add(key);
           entries.push(e);
         }
+        projectClangdData.push({
+          project: p,
+          rawEntries: collected.raw,
+          includeDirs: extractAbsoluteIncludeDirs(collected.entries),
+          compilerC: cPath,
+          compilerCpp: cppPath,
+        });
         scopePaths.push(p.commonTopLevelPath || p.basePath);
       } catch (err) {
         // 单个项目失败不影响其它项目
@@ -6511,6 +6563,61 @@ async function generateClangdForWorkspaceInternal(interactive: boolean): Promise
       const includeDirs = extractAbsoluteIncludeDirs(entries);
       const headerFlags: string[] = [];
       if (targetTriple) headerFlags.push(`--target=${targetTriple}`);
+
+      // 头文件宏上下文：从真实编译单元推导公共前置头，生成只含 #define 的上下文头。
+      // 与 forcedIncludes 互补：forcedIncludes 提供类型上下文，这里提供配置头里的功能宏。
+      const headerMacroMode = cfg.get<string>('clangd.headerMacroContext', 'auto');
+      const contextBindings: Array<{ project: Project; context: HeaderMacroContextResult; flags: string[] }> = [];
+      if (headerMacroMode !== 'off') {
+        for (const d of projectClangdData) {
+          try {
+            const context = createProjectHeaderMacroContext({
+              project: d.project,
+              rawEntries: d.rawEntries,
+              includeDirs: d.includeDirs,
+              cacheDir,
+              compilerC: d.compilerC,
+              compilerCpp: d.compilerCpp,
+            });
+            if (context.path) {
+              const preFlags = extractHeaderPreprocessorFlags(d.rawEntries);
+              if (preFlags.conflicts.length) {
+                outputChannel.debug(logT('[Code::Blocks] Header macro context: skipped conflicting preprocessor flags: {0}', preFlags.conflicts.join(', ')));
+              }
+              contextBindings.push({
+                project: d.project,
+                context,
+                flags: [...preFlags.flags, '-include', context.path.replace(/\\/g, '/')],
+              });
+              outputChannel.debug(logT('[Code::Blocks] Header macro context ({0}): {1} macro(s), preludes: {2}{3}',
+                d.project.title, context.macroCount, context.preludes.map((p) => path.basename(p)).join(', '),
+                context.conflicts ? `, ${context.conflicts} conflict(s)` : ''));
+            } else {
+              outputChannel.debug(logT('[Code::Blocks] Header macro context skipped for {0}: {1}', d.project.title, context.reason ?? 'unknown'));
+            }
+          } catch (err) {
+            outputChannel.warn(logT('[Code::Blocks] Failed to build the header macro context for {0}: {1}', d.project.title, (err as Error).message));
+          }
+        }
+      }
+      headerMacroContextChanged = contextBindings.some((b) => b.context.changed);
+      pruneHeaderContextCache(cacheDir, new Set(contextBindings.map((b) => b.context.path as string)));
+      const contextVariants = buildHeaderContextVariants(contextBindings);
+      if (contextVariants.warning) outputChannel.warn(logT('[Code::Blocks] Header macro context: {0}', contextVariants.warning));
+      if (contextBindings.length) {
+        const totalMacros = contextBindings.reduce((n, b) => n + b.context.macroCount, 0);
+        outputChannel.info(logT('[Code::Blocks] Header macro context: {0} project(s), {1} macro(s){2}',
+          contextBindings.length, totalMacros, headerMacroContextChanged ? logT(' (updated)') : ''));
+      }
+
+      // 继承真实编译命令里的宏/include 参数（-D/-U/-include/-imacros/-std）；
+      // 先于 forcedIncludes 写入，保证 global.h 等基础头也看到工程宏。
+      const commonPreFlags = extractHeaderPreprocessorFlags(projectClangdData.flatMap((d) => d.rawEntries));
+      if (commonPreFlags.conflicts.length) {
+        outputChannel.debug(logT('[Code::Blocks] Header fallback: skipped conflicting preprocessor flags: {0}', commonPreFlags.conflicts.join(', ')));
+      }
+      headerFlags.push(...commonPreFlags.flags);
+
       // 工程级 C/C++ parser 附加搜索目录（<Extensions><code_completion><search_path>）
       const parserDirs = new Set<string>();
       for (const p of orderedProjects) {
@@ -6559,6 +6666,7 @@ async function generateClangdForWorkspaceInternal(interactive: boolean): Promise
         dir: scope,
         databaseDir: cacheDir,
         headerFlags,
+        headerContexts: contextVariants.variants,
         suppressedWarnings,
         suppressHeaderDiagnostics: suppressHeader,
         unusedIncludes: enumOrUndefined<'None' | 'Strict'>(cfg.get<string>('clangd.unusedIncludes', 'none'), { none: 'None', strict: 'Strict' }),
@@ -6658,6 +6766,14 @@ async function generateClangdForWorkspaceInternal(interactive: boolean): Promise
     } else if (configRestart) {
       outputChannel.info(logT('[Code::Blocks] clangd user config updated; restarting clangd so open files pick it up'));
       scheduleClangdRestart();
+    }
+    if (headerMacroContextChanged && restartAction !== 'restart' && !configRestart) {
+      const result = sendClangdReparse();
+      if (result === 'sent') {
+        outputChannel.info(logT('[Code::Blocks] Header macro context changed; asked clangd to re-analyze the open files'));
+      } else {
+        outputChannel.debug(logT('[Code::Blocks] Header macro context changed, but clangd re-analysis was not possible ({0})', result));
+      }
     }
   } catch (err) {
     vscode.window.showErrorMessage(i18n.t('Failed to generate compile_commands.json: {0}', (err as Error).message));
@@ -10798,6 +10914,11 @@ export function deactivate(): void {
   recentLocalSaves.clear();
   lastFocusClangdRefreshAt = 0;
   lastSelfClangdConfigWriteAt = 0;
+  if (headerMacroContextRefreshTimer) {
+    clearTimeout(headerMacroContextRefreshTimer);
+    headerMacroContextRefreshTimer = undefined;
+  }
+  headerMacroContextChanged = false;
   disposeClangdFileWatchers();
   inactiveRegionsWatcher?.dispose();
   inactiveRegionsWatcher = undefined;

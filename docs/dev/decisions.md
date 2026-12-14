@@ -81,6 +81,7 @@
 | D-21 | 外部改写工作区文件后，已打开文件的 clangd 诊断不刷新 | 工作区 C/C++ watcher → 一次 `textDocument/didSave`（不重启、不重建索引）；`.clangd` / 用户 `config.yaml` 变化合并重启（`restartOnConfigChange`）；焦点 10s 兜底；构建中只登记；失败路径不抛未处理拒绝 | ✔ 0.10.1 |
 | D-22 | 内置搜索搜不到产物目录里的文件（如 `Output/bin/map.txt`、生成头文件）：自动排除把 glob 成对写进用户级 `search.exclude`，污染所有工作区 | 产物排除**只写 `files.watcherExclude`**（搜索排除对监视器与 `workspace.findFiles` 均无效，rg 风暴防护不受影响）；旧版写入的 `search.exclude` 条目靠「与 watcher 同作用域成对 + 形状匹配」一次性清理（可撤销、`globalState` 门控、只删不加）；新增 `codeblocks.checkSearchExclusions` 诊断命令 | ✔ 0.10.2 |
 | D-23 | `.cbp` / `.workspace` 写回的元素顺序、默认值、转义与未知节点处理与 CB 不一致；正则定点改写会误命中 `<UnitsGlob>`、嵌套 `<Unit>` | 统一 `model/xml.ts`（TinyXML 转义/引号）+ `model/xmlText.ts`（引号/注释/CDATA 感知扫描器）；canonical 严格对齐 `ProjectLoader::ExportTargetAsProject`；Unit / 依赖改为扫描器定点改写；未知节点/注释保留（有意差异） | ✔ 0.10.3 |
+| D-24 | 头文件单独分析时 `#if FUNC_X` 灰显：源文件通过公共前置头（如 `include.h -> config.h`）注入宏，header fallback 只带 `global.h`，缺少配置宏 | 从真实编译单元识别公共前置头，用工程编译器 `-E -dM` 展开，只生成头文件条件表达式实际使用的宏（排除 include guard / 冲突 / 内建宏）到缓存上下文头；以 `-include` 注入，不包含前置头，避免递归；新增 `codeblocks.clangd.headerMacroContext`（auto/off） | ✔ 当前开发版 |
 | C-01 | 适配器未消费 launch 的 `stopOnEntry`（无首停） | 入口临时断点：`main` → `WinMain` → `wWinMain`，兜底程序入口地址（可重定位镜像跳过）；命中映射 `stopped(reason=entry)` | ✔ 0.8.129-dev |
 
 ## 2. 决策记录

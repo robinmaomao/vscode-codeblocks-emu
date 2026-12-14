@@ -37,6 +37,7 @@ const SETTINGS = [
   ['codeblocks.clangd.buildLogDiagnostics', 'src/extension.ts', 'dist/extension.js', '构建日志诊断归属 clangd（buildLogUsesClangdDiagnostics）'],
   ['codeblocks.clangd.restartOnActiveProjectSwitch', 'src/extension.ts', 'dist/extension.js', '切换活动工程时重启 clangd（generateClangdForWorkspaceInternal）'],
   ['codeblocks.clangd.forcedIncludes', 'src/extension.ts', 'dist/extension.js', '强制包含头文件（generateClangdForWorkspaceInternal）'],
+  ['codeblocks.clangd.headerMacroContext', 'src/extension.ts', 'dist/extension.js', '自动推导头文件宏上下文（generateClangdForWorkspaceInternal）'],
   ['codeblocks.clangd.suppressHeaderDiagnostics', 'src/extension.ts', 'dist/extension.js', '头文件诊断压制（generateClangdForWorkspaceInternal）'],
   ['codeblocks.clangd.unusedIncludes', 'src/extension.ts', 'dist/extension.js', '片段 Diagnostics.UnusedIncludes（generateClangdForWorkspaceInternal）'],
   ['codeblocks.clangd.headerInsertion', 'src/extension.ts', 'dist/extension.js', '片段 Completion.HeaderInsertion（generateClangdForWorkspaceInternal）'],

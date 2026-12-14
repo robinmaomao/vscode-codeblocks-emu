@@ -136,6 +136,7 @@
 | `codeblocks.clangd.restartOnConfigChange` | boolean | `true` |  | 生成的 clangd 用户配置实际变化，或工程 `.clangd` / 用户 `config.yaml` 被扩展之外编辑时重启 clangd，让已打开文件立即应用新配置（clangd 不监听配置文件；启动恢复期间仍跳过）；关闭后新配置在下次编辑/保存或手动重启后生效。 |
 | `codeblocks.clangd.logExternalRefresh` | boolean | `false` |  | 窗口焦点兜底触发 clangd 重解析已打开文件时，是否在输出通道打印一行日志。默认关闭保持输出安静；只影响这条日志，不改变刷新行为。 |
 | `codeblocks.clangd.forcedIncludes` | array | `["global.h"]` |  | 分析头文件时强制预包含的基础头；按 include 搜索目录查找，存在则加 `-include`。 |
+| `codeblocks.clangd.headerMacroContext` | string | `auto` |  | 自动从源文件公共前置头推导头文件宏上下文：用真实编译器展开前置头，只注入头文件 `#if`/`#ifdef` 实际使用的宏（生成仅含 `#define` 的上下文头，不包含前置头，避免递归包含）。`auto` = 开启；`off` = 关闭，仅用 `forcedIncludes`。 |
 | `codeblocks.clangd.suppressedWarnings` | array | `["-Wunused-function","redefinition_different_typedef"]` |  | 写入 clangd `Diagnostics.Suppress` 的诊断抑制列表。 |
 | `codeblocks.clangd.suppressHeaderDiagnostics` | boolean | `true` |  | 头文件单独分析时压制全部诊断（`.c` 不受影响）。 |
 | `codeblocks.clangd.unusedIncludes` | string | `none` |  | 写入 `Diagnostics.UnusedIncludes`：`none` / `strict` / `omit`（omit = 不写该键）。 |

@@ -19,6 +19,9 @@ flowchart LR
   Model --> UI["src/ui/* 视图 / 面板"]
   Build --> CommandGen["src/compiler/commandGenerator.ts"]
   CommandGen --> CompilerXML["resources/compilers/options_*.xml"]
+  CommandGen --> CompileDB["src/build/compileCommands.ts"]
+  CompileDB --> HeaderCtx["src/tools/clangdHeaderContext.ts\n公共前置头 → 宏上下文"]
+  HeaderCtx --> ClangdCfg["src/tools/clangd.ts\nconfig.yaml 头文件回退"]
   Build --> Output["Build Log / Problems / 输出通道"]
   Debug --> DAP["VS Code Debug Adapter"]
   Writer --> Atomic["src/model/atomicWrite.ts"]
@@ -28,6 +31,7 @@ flowchart LR
 - XML 属性编解码只允许走 `model/xml.ts`（TinyXML 语义）；定点改写（Unit / workspace 依赖）只允许走
   `model/xmlText.ts` + `project/unitText.ts` / `model/workspaceWriter.ts`，不得再写正则手术。
 - 构建命令由 `commandGenerator` 生成，`buildEngine` 负责状态机、进程执行与诊断解析。
+- clangd 头文件上下文：`compileCommands` 产出真实编译命令 → `clangdHeaderContext` 识别公共前置头并用工程编译器展开宏、生成仅含 `#define` 的缓存上下文头 → `clangd` 写入 `config.yaml` 头文件回退片段（不直接包含前置头，避免递归）。
 - 调试由 `gdbDebugAdapter` 直接驱动 GDB/MI，DAP 事件交给 VS Code。
 - 所有工程文件写入必须走 `atomicWrite.writeFileAtomicSync`（避免截断）。
 
@@ -41,7 +45,7 @@ flowchart LR
 | `src/debug/` | GDB/MI 会话、DAP 适配器、内存格式化 | 通过 `debugRegistry` 与 UI 解耦 |
 | `src/project/` | 新建/导入/模板、递归添加、`<Unit>` 文本手术（`unitText.ts`） | 文件级操作 |
 | `src/search/` | 工程内搜索、历史、worker | 只搜索已打开 `.cbp` |
-| `src/tools/` | AStyle、TODO、书签、编码、clangd（外部改动刷新 / 重启合并）、Profiler、SymTab、Copy Strings、LRU | 多数为纯函数或可注入依赖 |
+| `src/tools/` | AStyle、TODO、书签、编码、clangd（配置 / 外部改动刷新 / 重启合并 / 头文件宏上下文）、Profiler、SymTab、Copy Strings、LRU | 多数为纯函数或可注入依赖 |
 | `src/ui/` | TreeView / WebView 面板 / 状态栏菜单 | 展示层；面板含内联 HTML |
 | `src/ui/webview/` | WebView 公共运行时（nonce/CSP/HTML 转义/JSON 注入） | 新面板必须复用 |
 | `src/features/` | 从 `extension.ts` 拆出的命令/功能模块 | 通过依赖注入访问共享状态 |

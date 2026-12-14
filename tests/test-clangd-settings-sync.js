@@ -119,7 +119,15 @@ const sameItems = (got, want) => JSON.stringify(got) === JSON.stringify(want);
     logHas(/codeblocks\.clangd 设置已变更/), channel && channel.lines.slice(-6));
   check('合法数组值：不产生取值类型告警', !logHas(TYPE_WARN), channel && channel.lines.filter((l) => TYPE_WARN.test(l)));
 
-  // ---------- 2b) 只影响展示的键（buildLogDiagnostics）不触发整库重建 ----------
+  // ---------- 2b) 头文件宏上下文开关变化 → 触发重建 ----------
+  const beforeHeaderCtx = channel ? channel.lines.length : 0;
+  app.setConfig('codeblocks.clangd.headerMacroContext', 'off');
+  mock.emitConfigChange('codeblocks.clangd.headerMacroContext');
+  check('headerMacroContext 变更触发 clangd 配置重建',
+    await waitFor(() => logHas(/codeblocks\.clangd 设置已变更/, beforeHeaderCtx)),
+    channel && channel.lines.slice(beforeHeaderCtx));
+
+  // ---------- 2c) 只影响展示的键（buildLogDiagnostics）不触发整库重建 ----------
   const beforeDisplayOnly = channel ? channel.lines.length : 0;
   app.setConfig('codeblocks.clangd.buildLogDiagnostics', 'clangd');
   mock.emitConfigChange('codeblocks.clangd.buildLogDiagnostics');

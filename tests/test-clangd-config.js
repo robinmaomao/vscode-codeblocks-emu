@@ -53,6 +53,10 @@ const scope = {
   dir: projDir,
   databaseDir: dbDir,
   headerFlags: ['--target=riscv32-elf', '-I', 'X:/inc', '-include', 'global.h', '-isystem', 'X:/sys', '-ferror-limit=0'],
+  headerContexts: [
+    { pathMatch: 'X:/inc/.*\\.h$', flags: ['-include', 'X:/cache/context-abc123.h'] },
+    { pathMatch: 'X:/empty/.*\\.h$', flags: [] },
+  ],
   suppressedWarnings: ['-Wunused-function', 'redefinition_different_typedef'],
   suppressHeaderDiagnostics: true,
   // 默认值（= 设置项默认，与历史硬编码产物一致）
@@ -75,6 +79,9 @@ check('头文件子片段 Suppress:*', text.includes("  Suppress: '*'"), null);
 check('头文件子片段含 --target 回退', text.includes('- --target=riscv32-elf'), null);
 check('头文件子片段含 -include 基础头', text.includes('- -include'), null);
 check('头文件子片段含 -isystem', text.includes('- -isystem'), null);
+check('头文件宏上下文片段写入 PathMatch', text.includes("PathMatch: 'X:/inc/.*\\.h$'"), null);
+check('头文件宏上下文片段写入 -include context', text.includes('- X:/cache/context-abc123.h'), null);
+check('空 flags 的上下文片段不写入', !text.includes('X:/empty/'), null);
 check('片段标记成对', text.includes('codeblocks-vscode') && /begin <<<[\s\S]*end <<</.test(text), null);
 // 原子写（临时文件 + 重命名）：clangd 监听 config.yaml，避免读到半截内容；写入后不应残留 .tmp
 check('原子写：配置目录不残留临时文件',

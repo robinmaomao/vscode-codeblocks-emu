@@ -14,11 +14,18 @@ import { Compiler } from '../compiler/compiler';
 import { BuildEngine } from './buildEngine';
 import { CbOutput } from './cbChannel';
 import { writeFileAtomic } from '../tools/clangd';
+import { tokenizeCommand, quoteIfNeeded, CommandToken } from './commandTokens';
 
 export interface CompileCommandEntry {
   directory: string;
   command: string;
   file: string;
+}
+
+/** 同一工程的编译命令：entries = 已做 clang 兼容化的 clangd 条目；raw = 原始构建命令（供 clangd 宏上下文预处理） */
+export interface CollectedCompileCommands {
+  entries: CompileCommandEntry[];
+  raw: CompileCommandEntry[];
 }
 
 /** clang 无法解析的 GCC 专属 / 自定义 flag（从命令行中剔除） */
@@ -30,69 +37,38 @@ const CLANG_INCOMPATIBLE_FLAGS = [
   '-mlong-calls',
 ];
 
-/** 命令行 token：raw = 原始文本（含引号，原样输出）；value = 去引号后的值（仅用于 flag 判定） */
-interface RawToken {
-  raw: string;
-  value: string;
-}
-
-/**
- * 按空白切分命令行，但**保留每个 token 的原始文本**（只剥离引号用于比较）。
- *
- * 不能用「去引号 → 重新加引号」的实现：`-DMSG="hello world"` 会被拆成 `-DMSG=` 与
- * `hello world` 两个参数（宏值丢失，`hello world` 还被当成输入文件）。保留原文即可逐字复用，
- * 含空格的路径（`-I"C:/Program Files/sdk"`）也天然正确。
- */
-function tokenize(command: string): RawToken[] {
-  const tokens: RawToken[] = [];
-  const len = command.length;
-  let i = 0;
-  while (i < len) {
-    while (i < len && /\s/.test(command[i])) i++;
-    if (i >= len) break;
-    const start = i;
-    let value = '';
-    let inQuotes = false;
-    while (i < len) {
-      const ch = command[i];
-      // 转义引号（Code::Blocks 会把含空格的选项整体加引号并转义内部引号：\"..."）→ 字面引号
-      if (ch === '\\' && command[i + 1] === '"') {
-        value += '"';
-        i += 2;
-        continue;
-      }
-      if (ch === '"') {
-        inQuotes = !inQuotes;
-        i++;
-        continue;
-      }
-      if (!inQuotes && /\s/.test(ch)) break;
-      value += ch;
-      i++;
-    }
-    tokens.push({ raw: command.slice(start, i), value });
-  }
-  return tokens;
-}
-
-/** 含空白或 cmd 元字符则加引号 */
-function quoteIfNeeded(t: string): string {
-  return /[\s&|<>^()]/.test(t) ? `"${t}"` : t;
-}
-
 /** 对单条编译命令做 clang 兼容化：剔除不兼容 flag + 追加 -isystem */
 function bakeCommand(command: string, systemIncludes: string[]): string {
-  const parts = tokenize(command)
-    .filter((t) => {
+  const parts = tokenizeCommand(command)
+    .filter((t: CommandToken) => {
       if (t.value.startsWith('-march=')) return false;
       if (CLANG_INCOMPATIBLE_FLAGS.includes(t.value)) return false;
       return true;
     })
-    .map((t) => t.raw);
+    .map((t: CommandToken) => t.raw);
   for (const inc of systemIncludes) {
     parts.push('-isystem', quoteIfNeeded(inc));
   }
   return parts.join(' ');
+}
+
+/** 收集单个项目的编译单元：raw 保留原始构建命令，entries 为 clang 兼容化后的 clangd 条目 */
+export function collectClangdEntriesDetailed(
+  project: Project,
+  compiler: Compiler,
+  output: CbOutput,
+  systemIncludes: string[],
+): CollectedCompileCommands {
+  const engine = new BuildEngine(project, compiler, output);
+  const raw = engine.collectCompileCommands().map((e) => ({
+    directory: e.directory,
+    file: e.file,
+    command: e.command,
+  }));
+  return {
+    raw,
+    entries: raw.map((e) => ({ ...e, command: bakeCommand(e.command, systemIncludes) })),
+  };
 }
 
 /** 收集单个项目的编译单元（已做 clang 兼容化） */
@@ -102,12 +78,7 @@ export function collectClangdEntries(
   output: CbOutput,
   systemIncludes: string[],
 ): CompileCommandEntry[] {
-  const engine = new BuildEngine(project, compiler, output);
-  return engine.collectCompileCommands().map((e) => ({
-    directory: e.directory,
-    file: e.file,
-    command: bakeCommand(e.command, systemIncludes),
-  }));
+  return collectClangdEntriesDetailed(project, compiler, output, systemIncludes).entries;
 }
 
 /** 把合并后的编译单元写入 compile_commands.json，返回路径与条数（内容未变则跳过写入） */
