@@ -19,6 +19,7 @@
  */
 import * as fs from 'fs';
 import { decodeTextWithEncoding } from '../tools/encoding';
+import { escapeXmlAttr } from '../model/xml';
 import * as path from 'path';
 import * as i18n from '../i18n';
 
@@ -68,11 +69,6 @@ function toPosix(p: string): string {
   return p.replace(/\\/g, '/');
 }
 
-/** XML 属性值转义（与 projectWriter 输出保持一致的常见五项） */
-function escapeXml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
-}
-
 /** 模板 id：小写、非字母数字（含中文）转 `-`；非法时回退 `template` */
 export function slugifyTemplateId(name: string): string {
   const slug = String(name ?? '')
@@ -98,7 +94,7 @@ function rewriteNamedAttrs(xml: string, transform: (attr: string, value: string)
 /** 保存方向：把工程名替换为占位符（title / output / def / imp_lib 属性内） */
 export function replaceProjectNameInXml(xml: string, projectTitle: string): string {
   if (!projectTitle) return xml;
-  const forms = new Set([projectTitle, escapeXml(projectTitle)]);
+  const forms = new Set([projectTitle, escapeXmlAttr(projectTitle)]);
   return rewriteNamedAttrs(xml, (_attr, value) => {
     let out = value;
     for (const f of forms) {
@@ -110,7 +106,7 @@ export function replaceProjectNameInXml(xml: string, projectTitle: string): stri
 
 /** 实例化方向：把占位符替换为新工程名（必要时做 XML 转义） */
 export function applyTemplateNameToXml(xml: string, newName: string): string {
-  const escaped = escapeXml(newName);
+  const escaped = escapeXmlAttr(newName);
   return rewriteNamedAttrs(xml, (_attr, value) => {
     if (!value.includes(PROJECT_NAME_PLACEHOLDER)) return value;
     return value.split(PROJECT_NAME_PLACEHOLDER).join(escaped);

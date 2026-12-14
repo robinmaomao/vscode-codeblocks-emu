@@ -46,6 +46,7 @@
 | [0.10.0.md](./0.10.0.md) | 功能版：Agent 变更审计与一键撤销（工作区快照 / `audit.jsonl`、`Agent Change History`、`Undo Last Agent Change`、`@codeblocks /history` `/undo`、冲突保护） |
 | [0.10.1.md](./0.10.1.md) | 功能版：clangd 外部改动诊断刷新（外部改写去抖重解析、窗口焦点兜底、`.clangd` / `config.yaml` 变化合并重启、`Refresh clangd Diagnostics`） |
 | [0.10.2.md](./0.10.2.md) | 修复版：内置搜索不再被自动写入的构建产物排除项隐藏（只写 `files.watcherExclude`、旧 `search.exclude` 条目一次性迁移、新增 `Check Search Exclusions` 命令） |
+| [0.10.3.md](./0.10.3.md) | 修复版：`.cbp` / `.workspace` 写入规范化（TinyXML 转义、结构扫描器定点改写、canonical 对齐 `ExportTargetAsProject`、Unit 排序、未知节点保留） |
 
 ## 分支预发布版本（branch prerelease）
 

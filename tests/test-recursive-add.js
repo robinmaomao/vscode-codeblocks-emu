@@ -52,20 +52,20 @@ check('不存在的目录返回空数组', enumerateRecursiveSourceFiles(path.jo
 
 // ---- 3. Unit XML 生成 ----
 const u1 = buildUnitXmlForTargets('src/main.c', '.c', null, true);
-check('.c → compilerVar="CC" 成对节点（无 target）',
-  u1 === '\t\t<Unit filename="src/main.c">\n\t\t\t<Option compilerVar="CC" />\n\t\t</Unit>', u1, 'CC 单元');
+check('.c → compilerVar="CC" 成对节点（无 target；片段不含行首缩进）',
+  u1 === '<Unit filename="src/main.c">\n\t<Option compilerVar="CC" />\n</Unit>', u1, 'CC 单元');
 const u2 = buildUnitXmlForTargets('src/util.cpp', '.cpp', null, true);
-check('.cpp → 默认 CPP，自闭合单元', u2 === '\t\t<Unit filename="src/util.cpp" />', u2, '自闭合');
+check('.cpp → 默认 CPP，自闭合单元', u2 === '<Unit filename="src/util.cpp" />', u2, '自闭合');
 const u3 = buildUnitXmlForTargets('res/app.rc', '.rc', null, true);
 check('Win32 .rc → compilerVar="WINDRES"', u3.includes('compilerVar="WINDRES"'), u3, 'WINDRES');
 const u4 = buildUnitXmlForTargets('res/app.rc', '.rc', null, false);
-check('非 Windows .rc → 退回 CPP（自闭合）', u4 === '\t\t<Unit filename="res/app.rc" />', u4, '自闭合');
+check('非 Windows .rc → 退回 CPP（自闭合）', u4 === '<Unit filename="res/app.rc" />', u4, '自闭合');
 const u5 = buildUnitXmlForTargets('src/main.c', '.c', ['Debug'], true);
 check('目标子集 → 追加 <Option target>（顺序：compilerVar 在前，对齐 SaveUnit）',
-  u5 === '\t\t<Unit filename="src/main.c">\n\t\t\t<Option compilerVar="CC" />\n\t\t\t<Option target="Debug" />\n\t\t</Unit>', u5, 'CC+target');
+  u5 === '<Unit filename="src/main.c">\n\t<Option compilerVar="CC" />\n\t<Option target="Debug" />\n</Unit>', u5, 'CC+target');
 const u6 = buildUnitXmlForTargets('src/util.cpp', '.cpp', ['Release'], true);
 check('目标子集（无 compilerVar）→ 仅 <Option target>',
-  u6 === '\t\t<Unit filename="src/util.cpp">\n\t\t\t<Option target="Release" />\n\t\t</Unit>', u6, 'target only');
+  u6 === '<Unit filename="src/util.cpp">\n\t<Option target="Release" />\n</Unit>', u6, 'target only');
 const u7 = buildUnitXmlForTargets('src/a&b.cpp', '.cpp', ['<Rel"x>'], true);
 check('XML 转义（& < > "）', u7.includes('a&amp;b.cpp') && u7.includes('&lt;Rel&quot;x&gt;'), u7, 'escaped');
 
@@ -82,9 +82,14 @@ check('XML 转义（& < > "）', u7.includes('a&amp;b.cpp') && u7.includes('&lt;
     buildUnitXmlForTargets('rec/main.c', '.c', null, true),        // 全部目标
     buildUnitXmlForTargets('rec/lib.cpp', '.cpp', ['Debug'], true), // 目标子集
   ];
+  const { insertUnitsIntoProjectText } = require('../dist/project/unitText.js');
   const raw = fs.readFileSync(cbpCopy, 'utf-8');
-  const at = raw.lastIndexOf('</Project>');
-  fs.writeFileSync(cbpCopy, raw.slice(0, at) + units.join('\n') + '\n' + raw.slice(at), 'utf-8');
+  const next = insertUnitsIntoProjectText(raw, units);
+  fs.writeFileSync(cbpCopy, next, 'utf-8');
+  check('端到端：插入位置在 <Extensions> 之前且缩进正确',
+    next.indexOf('<Unit filename="rec/main.c"') < next.indexOf('<Extensions />')
+    && next.includes('\t\t<Unit filename="rec/main.c">\n\t\t\t<Option compilerVar="CC" />\n\t\t</Unit>'),
+    next.split('\n').filter((l) => l.includes('rec/') || l.includes('<Extensions')), 'before Extensions');
 
   const after = new ProjectParser().parse(cbpCopy);
   const added = after.files.filter((f) => f.relativeFilename.startsWith('rec/'));

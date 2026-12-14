@@ -3,6 +3,20 @@
 本文件记录**正式版**里程碑；近期 dev 迭代的逐轮发布说明见 [`docs/release/`](./docs/release/)（`0.8.xx-dev.md`），
 `0.8.76`–`0.8.128` 的 dev 说明已合并归档到 [`docs/release/archive/`](./docs/release/archive/)；版本号与维护约定见 [`docs/release/00-index.md`](./docs/release/00-index.md)。
 
+## 0.10.3 — 2026-12-14
+
+> 修复版：`.cbp` / `.workspace` 写入路径规范化（对齐 Code::Blocks 25.03 / TinyXML）。
+
+- **统一 XML 编解码**：新增 `src/model/xml.ts` 作为唯一转义入口，按 TinyXML `EncodeString` / `TiXmlAttribute::Print` 处理 `& < > " '`、控制字符与十进制/十六进制实体；属性原值含双引号时改用单引号包裹。
+- **结构扫描器**：新增 `src/model/xmlText.ts`，做引号、注释、CDATA、处理指令感知的标签定位与属性读写，替代分散的正则改写；Unit / workspace 依赖写回只改目标片段，未命中的字节保持不变。
+- **canonical 序列化**：`projectWriter` 严格对齐 `ProjectLoader::ExportTargetAsProject`——项目/目标/Unit 的元素顺序、默认值省略规则、`CommandsOnly` 不写输出块、Unit 按文件名排序、`UnitsGlob` 原位透传、Extensions 排序并跳过空元素；注释与未知节点保留。
+- **边界修复**：不再误命中 `<UnitsGlob>`、插件数据内嵌套的 `<Unit>`；workspace 依赖写回兼容单引号、实体、单行与 CRLF；`preserve` 模式除目标 `compile` / `link` 片段外逐字节相同。
+- **有意差异**：CB 会丢弃未建模节点与注释，扩展保留以避免破坏插件数据；不复刻 CB `def_file` 依赖 `imp_lib` 的条件笔误；写盘沿用原文件编码（CB 固定 UTF-8）。
+- **测试**：新增 `test-xml-text`（18）、`test-writer-cb-order`（26）；更新 Unit / workspace / roundtrip / unknown-node 回归。
+- **文档**：更新架构、移植经验、决策（D-23）、进度与使用说明；新增本版发布说明与测试报告。
+- **未改变**：命令 **142** / 设置 **99** / 视图 6 / 键位 34；`preserve` 的启用/禁用语义不变。
+- 验证：契约 **3/3**（44 + 6 + 795）、无头 **TOTAL=241 / FAIL=0 / SKIP=1**、打包冒烟 **17** 断言、发布页 **30** pass；本地安装 0.10.3 通过。
+
 ## 0.10.2 — 2026-12-01
 
 > 修复版：内置搜索不再被自动写入的构建产物排除项隐藏（`search.exclude` 只删不加）。

@@ -1,7 +1,7 @@
 # 架构与模块地图
 
 > 目的：给后续功能开发一个稳定的落点说明。本文只描述**当前实现**与**已规划的拆分边界**，不重复用户文档。
-> 基线：0.10.2（内置搜索排除项修复后）。
+> 基线：0.10.3（工程文件写入规范化后）。
 
 ## 1. 数据流
 
@@ -10,6 +10,10 @@ flowchart LR
   CBP[".cbp / .workspace"] --> Parser["src/model/parser.ts"]
   Parser --> Model["src/model/types.ts"]
   Model --> Writer["src/model/projectWriter.ts\nworkspaceSerializer.ts"]
+  Writer --> XmlCodec["src/model/xml.ts\nTinyXML 转义/引号"]
+  XmlCodec --> XmlText["src/model/xmlText.ts\n结构扫描/定点改写"]
+  XmlText --> UnitText["src/project/unitText.ts"]
+  XmlText --> WorkspaceWriter["src/model/workspaceWriter.ts"]
   Model --> Build["src/build/buildEngine.ts"]
   Model --> Debug["src/debug/gdbDebugAdapter.ts"]
   Model --> UI["src/ui/* 视图 / 面板"]
@@ -21,6 +25,8 @@ flowchart LR
 ```
 
 - `.cbp` / `.workspace` 只经 `parser` 进入模型；保存只经 `projectWriter` / `workspaceSerializer`。
+- XML 属性编解码只允许走 `model/xml.ts`（TinyXML 语义）；定点改写（Unit / workspace 依赖）只允许走
+  `model/xmlText.ts` + `project/unitText.ts` / `model/workspaceWriter.ts`，不得再写正则手术。
 - 构建命令由 `commandGenerator` 生成，`buildEngine` 负责状态机、进程执行与诊断解析。
 - 调试由 `gdbDebugAdapter` 直接驱动 GDB/MI，DAP 事件交给 VS Code。
 - 所有工程文件写入必须走 `atomicWrite.writeFileAtomicSync`（避免截断）。
@@ -29,11 +35,11 @@ flowchart LR
 
 | 目录 | 职责 | 备注 |
 |---|---|---|
-| `src/model/` | `.cbp`/`.workspace` 模型、解析、序列化、原子写、XML 转义 | 纯逻辑优先，避免依赖 vscode |
+| `src/model/` | `.cbp`/`.workspace` 模型、解析、序列化、原子写、TinyXML 转义（`xml.ts`）、结构扫描/定点改写（`xmlText.ts`） | 纯逻辑优先，避免依赖 vscode |
 | `src/compiler/` | 编译器 XML 加载、元数据（显示名/master 路径）、命令生成、宏展开、探测、缓存 | 与 CB `compilergcc` 对齐；`compilerMetadata.ts` 不执行 registry/外部命令 |
 | `src/build/` | 构建状态机、输出解析、诊断、脚本、Makefile、无工程编译 | 可独立单测 |
 | `src/debug/` | GDB/MI 会话、DAP 适配器、内存格式化 | 通过 `debugRegistry` 与 UI 解耦 |
-| `src/project/` | 新建/导入/模板、递归添加、单元文本手术、workspace 写入 | 文件级操作 |
+| `src/project/` | 新建/导入/模板、递归添加、`<Unit>` 文本手术（`unitText.ts`） | 文件级操作 |
 | `src/search/` | 工程内搜索、历史、worker | 只搜索已打开 `.cbp` |
 | `src/tools/` | AStyle、TODO、书签、编码、clangd（外部改动刷新 / 重启合并）、Profiler、SymTab、Copy Strings、LRU | 多数为纯函数或可注入依赖 |
 | `src/ui/` | TreeView / WebView 面板 / 状态栏菜单 | 展示层；面板含内联 HTML |

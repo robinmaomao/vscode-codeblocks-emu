@@ -19,6 +19,7 @@ import {
   fail,
   fieldSpecs,
 } from './types';
+import { findUnitTags, setUnitOptionInCbpText } from '../project/unitText';
 
 export interface EditOptions {
   /** 允许修改构建脚本 / pre-post 命令 / 自定义构建命令 */
@@ -409,21 +410,12 @@ export function isPreserveCapable(ops: EditOp[]): boolean {
   return ops.every((op) => op.op === 'set' && op.scope === 'file' && (op.field === 'compile' || op.field === 'link'));
 }
 
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/** 与 projectWriter 的 `esc()` 一致：磁盘上的 filename 是 XML 转义后的形式 */
-function escapeXmlAttr(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
 /**
  * 定点改写 `<Unit>` 的 `compile` / `link` 选项（保留文件其余字节）。
- * 语义对齐扩展内 `setUnitOptionInCbp`（D-09）：启用 = 删除该选项；禁用 = 写 "0"。
+ * 语义见 `setUnitOptionInCbpText`（D-09）：启用 = 删除该选项；禁用 = 写 "0"。
  *
- * 路径先规范化（`.\` → `/`、去 `./` 前缀），再按 **XML 转义后**的文件名匹配并回写：
- * 含 `&`/`<`/`"` 的路径在磁盘上写作 `&amp;` 等，直接用原路径匹配会误报「文件不存在」。
+ * 路径先规范化（`.\` → `/`、去 `./` 前缀）；结构扫描器会先解码磁盘上的属性值再比较
+ * （`&amp;` / `&#38;` / 单引号均可），未命中的字节保持不变。
  */
 export function applyUnitOptionToText(
   text: string,
@@ -432,36 +424,10 @@ export function applyUnitOptionToText(
   enable: boolean,
 ): { text: string; changed: boolean } {
   const rel = normalizeRelativePath(relativeFilename);
-  const xmlName = escapeXmlAttr(rel);
-  const escaped = escapeRegExp(xmlName);
-  const optPat = `<Option ${opt}="[01]"\\s*/>`;
-  const pairedRe = new RegExp(`<Unit filename="${escaped}"\\s*>([\\s\\S]*?)</Unit>`, 'g');
-  const selfCloseRe = new RegExp(`<Unit filename="${escaped}"\\s*/>`, 'g');
-
-  const m = pairedRe.exec(text);
-  if (m) {
-    const inner = m[1];
-    let newInner: string;
-    if (new RegExp(optPat).test(inner)) {
-      newInner = enable
-        ? inner.replace(new RegExp(`\\s*${optPat}`, 'g'), '')
-        : inner.replace(new RegExp(optPat, 'g'), `<Option ${opt}="0" />`);
-    } else {
-      newInner = enable ? inner : `\n\t\t\t<Option ${opt}="0" />${inner}`;
-    }
-    const newUnit = newInner.trim()
-      ? `<Unit filename="${xmlName}">${newInner}</Unit>`
-      : `<Unit filename="${xmlName}" />`;
-    const out = text.replace(pairedRe, newUnit);
-    return { text: out, changed: out !== text };
+  const result = setUnitOptionInCbpText(text, rel, opt, enable);
+  // 启用且本来就没有该选项（缺省即启用）不是错误；只有找不到 Unit 才报错
+  if (!result.changed && findUnitTags(text, rel).length === 0) {
+    fail('invalid-input', `File "${rel}" not found in the .cbp`);
   }
-
-  if (selfCloseRe.test(text)) {
-    if (enable) return { text, changed: false };
-    const newUnit = `<Unit filename="${xmlName}">\n\t\t\t<Option ${opt}="0" />\n\t\t</Unit>`;
-    const out = text.replace(selfCloseRe, newUnit);
-    return { text: out, changed: out !== text };
-  }
-
-  fail('invalid-input', `File "${rel}" not found in the .cbp`);
+  return result;
 }

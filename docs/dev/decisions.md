@@ -1,7 +1,7 @@
 # 遗留问题决策清单
 
 > 汇总历次核查报告的待确认项与处置结论；已实施项保留编号便于追溯。
-> 整理：2026-09-30（基线 0.8.119-dev）｜ 最近复核：2026-12-01（0.10.2，内置搜索排除项修复）。
+> 整理：2026-09-30（基线 0.8.119-dev）｜ 最近复核：2026-12-14（0.10.3，工程文件写入规范化后）。
 > 状态约定：`☐ 待确认` ｜ `◐ 已确认待实施` ｜ `✔ 已实施` ｜ `✖ 不实施` ｜ `▣ 记录`（维持现状，无需动作）。
 > 功能级待办（A–E 组）见 [未实现功能待办](./backlog.md)；逐版本明细见 [release/](../release/)。
 
@@ -80,6 +80,7 @@
 | D-20 | `compilerPrograms` 为全局且无 compiler-id 归属，交叉编译器会污染 `compiler="gcc"` 工程 | 设置改为按编译器 id 分组；解析/迁移/写入集中到 `src/compiler/compilerPrograms.ts` | ✔ 0.8.129-dev |
 | D-21 | 外部改写工作区文件后，已打开文件的 clangd 诊断不刷新 | 工作区 C/C++ watcher → 一次 `textDocument/didSave`（不重启、不重建索引）；`.clangd` / 用户 `config.yaml` 变化合并重启（`restartOnConfigChange`）；焦点 10s 兜底；构建中只登记；失败路径不抛未处理拒绝 | ✔ 0.10.1 |
 | D-22 | 内置搜索搜不到产物目录里的文件（如 `Output/bin/map.txt`、生成头文件）：自动排除把 glob 成对写进用户级 `search.exclude`，污染所有工作区 | 产物排除**只写 `files.watcherExclude`**（搜索排除对监视器与 `workspace.findFiles` 均无效，rg 风暴防护不受影响）；旧版写入的 `search.exclude` 条目靠「与 watcher 同作用域成对 + 形状匹配」一次性清理（可撤销、`globalState` 门控、只删不加）；新增 `codeblocks.checkSearchExclusions` 诊断命令 | ✔ 0.10.2 |
+| D-23 | `.cbp` / `.workspace` 写回的元素顺序、默认值、转义与未知节点处理与 CB 不一致；正则定点改写会误命中 `<UnitsGlob>`、嵌套 `<Unit>` | 统一 `model/xml.ts`（TinyXML 转义/引号）+ `model/xmlText.ts`（引号/注释/CDATA 感知扫描器）；canonical 严格对齐 `ProjectLoader::ExportTargetAsProject`；Unit / 依赖改为扫描器定点改写；未知节点/注释保留（有意差异） | ✔ 0.10.3 |
 | C-01 | 适配器未消费 launch 的 `stopOnEntry`（无首停） | 入口临时断点：`main` → `WinMain` → `wWinMain`，兜底程序入口地址（可重定位镜像跳过）；命中映射 `stopped(reason=entry)` | ✔ 0.8.129-dev |
 
 ## 2. 决策记录
@@ -103,6 +104,7 @@
 | 2026-11-19 | 合并复查 R5（调试状态机） | `continue`/`step` 先把 `stopped` 置 false 再等停止（断点处不再立即返回旧状态）；`start` 中途失败回收 gdb 会话（不再永久「已在运行」）；`stop`/`dispose` 清空 reason/threadId/断点跟踪；CLI `setBreakpoints` 改「替换该文件」并跟踪断点号（与宿主一致）；`debug run` 的断点统一由 `start` 应用（CLI 先 setBreakpoints 会 not-running）；`continue`/`step` 支持 `timeoutMs` |
 | 2026-11-19 | 合并复查 R3-06 / R3-07 | 只读白名单放开 `debug stack` / `variables`（纯查询；`evaluate` 会真实执行函数，仍拒绝）；`codeblocks_run` 增加默认超时 **120000ms**（显式 `0` = 不限时），避免死循环程序永久占住工具调用 |
 | 2026-11-20 | E3 观察项处置 | Rebuild/停调试确认移到 `claimBuildMutex()` 之前（`runBuildPreflight`），确认期间 Stop 返回“等待构建确认”；外部修改检测补 `.cbp` 事件 / tracker / 焦点 / 问询日志并新增宿主回归；工程树不含 target 层级按既有设计维持 |
+| 2026-12-11 | `.cbp` / `.workspace` 写入规范化 | 共享 `model/xml.ts`（TinyXML 转义/引号/数字实体）+ `model/xmlText.ts`（引号/注释/CDATA 感知扫描器）；canonical 严格对齐 `ProjectLoader::ExportTargetAsProject`（项目/目标/Unit 顺序、CommandsOnly 不写 output、Unit 按文件名排序、UnitsGlob 位置、Extensions 排序/空元素过滤）；`preserve` 保留最小 diff 但改为扫描器实现（除目标片段外逐字节相同）；未知节点/注释继续透传（CB 会丢弃，属有意差异）；`def_file` 不复刻 CB 的 `imp_lib` 条件笔误 |
 
 ## 3. 仍开放项
 

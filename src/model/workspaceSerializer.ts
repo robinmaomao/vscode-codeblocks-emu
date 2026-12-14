@@ -7,7 +7,7 @@
  */
 import * as path from 'path';
 import { Project } from './types';
-import { escapeXmlAttr } from './xml';
+import { formatXmlAttr } from './xml';
 
 export interface WorkspaceProjectEntry {
   /** 相对 .workspace 目录的路径（正斜杠） */
@@ -49,17 +49,17 @@ export function serializeWorkspace(title: string, projects: WorkspaceProjectEntr
   const L: string[] = [];
   L.push('<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>');
   L.push('<CodeBlocks_workspace_file>');
-  L.push(`\t<Workspace title="${escapeXmlAttr(title)}">`);
+  L.push(`\t<Workspace ${formatXmlAttr('title', title)}>`);
   for (const p of projects) {
-    const filename = escapeXmlAttr(p.filename);
-    const active = p.active ? ' active="1"' : '';
+    const filename = formatXmlAttr('filename', p.filename);
+    const active = p.active ? ` ${formatXmlAttr('active', '1')}` : '';
     if (!p.dependencies?.length) {
-      L.push(`\t\t<Project filename="${filename}"${active} />`);
+      L.push(`\t\t<Project ${filename}${active} />`);
       continue;
     }
-    L.push(`\t\t<Project filename="${filename}"${active}>`);
+    L.push(`\t\t<Project ${filename}${active}>`);
     for (const d of p.dependencies) {
-      L.push(`\t\t\t<Depends filename="${escapeXmlAttr(d)}" />`);
+      L.push(`\t\t\t<Depends ${formatXmlAttr('filename', d)} />`);
     }
     L.push('\t\t</Project>');
   }

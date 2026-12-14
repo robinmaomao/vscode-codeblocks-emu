@@ -161,8 +161,13 @@ import { buildProjectFromImport, importDevProject, importDspProject, importVcxpr
 import { projectChangeTracker, ProjectChangeTracker } from './project/projectChangeTracker';
 import { buildTargetExportProject } from './project/exportTarget';
 import { enumerateRecursiveSourceFiles, buildUnitXmlForTargets } from './project/recursiveAdd';
-import { renameUnitInCbpText } from './project/unitText';
-import { escapeXmlAttr } from './model/xml';
+import {
+  findUnitTags,
+  insertUnitsIntoProjectText,
+  removeUnitFromCbpText,
+  renameUnitInCbpText,
+  setUnitOptionInCbpText,
+} from './project/unitText';
 import { writeFileAtomicSync } from './model/atomicWrite';
 import { buildNoProjectCompilePlan, runNoProjectCompile } from './build/noProjectCompile';
 import {
@@ -7268,68 +7273,22 @@ async function editFileBuildCommand(project: Project, file: ProjectFile): Promis
   }
 }
 
-/** 从 .cbp 删除指定文件的 <Unit> 节点（按 filename 精确匹配） */
+/** 从 .cbp 删除指定文件的 <Unit> 节点（结构扫描器精确定位） */
 function removeUnitFromCbp(cbpPath: string, relativeFilename: string): void {
   const src = readProjectText(cbpPath);
-  const raw = src.text;
-  // 原始 .cbp 文本中的属性值是 XML 转义形式（路径 & → &amp;）
-  const escaped = escapeXmlAttr(relativeFilename).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  // 匹配自闭合 <Unit filename="..." /> 或成对 <Unit filename="...">...</Unit>
-  const selfClose = new RegExp(`<Unit filename="${escaped}"\\s*/>`, 'g');
-  const paired = new RegExp(`<Unit filename="${escaped}"\\s*>[\\s\\S]*?</Unit>`, 'g');
-  let out = raw.replace(selfClose, '').replace(paired, '');
-  if (out === raw) throw new Error(i18n.t('File "{0}" not found in the .cbp', relativeFilename));
-  writeProjectText(cbpPath, out, src.encoding);
+  const result = removeUnitFromCbpText(src.text, relativeFilename);
+  if (!result.removed) throw new Error(i18n.t('File "{0}" not found in the .cbp', relativeFilename));
+  writeProjectText(cbpPath, result.text, src.encoding);
 }
 
-/** 设置 .cbp 中指定文件的 <Option compile/link> 值（无则新增） */
+/** 设置 .cbp 中指定文件的 <Option compile/link> 值（无则新增；启用 = 删除 = 缺省） */
 function setUnitOptionInCbp(cbpPath: string, relativeFilename: string, opt: 'compile' | 'link', enable: boolean): void {
   const src = readProjectText(cbpPath);
-  const raw = src.text;
-  // 原始 .cbp 文本中的属性值是 XML 转义形式（路径 & → &amp;）
-  const xmlRel = escapeXmlAttr(relativeFilename);
-  const escaped = xmlRel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const optPat = `<Option ${opt}="[01]"\\s*/>`;
-
-  // 定位该 <Unit> 节点（自闭合或成对）
-  const selfCloseRe = new RegExp(`<Unit filename="${escaped}"\\s*/>`, 'g');
-  const pairedRe = new RegExp(`<Unit filename="${escaped}"\\s*>([\\s\\S]*?)</Unit>`, 'g');
-
-  let m = pairedRe.exec(raw);
-  if (m) {
-    // 成对节点：更新或新增 <Option compile/link>
-    // D-09：启用＝删除该选项（CB 语义「缺省即启用」，与 writer「默认值不写」一致，避免下次整工程序列化把它丢掉）；
-    //       禁用＝写 "0"。
-    const inner = m[1];
-    let newInner: string;
-    if (new RegExp(optPat).test(inner)) {
-      newInner = enable
-        ? inner.replace(new RegExp(`\\s*${optPat}`, 'g'), '')
-        : inner.replace(new RegExp(optPat, 'g'), `<Option ${opt}="0" />`);
-    } else {
-      newInner = enable ? inner : `\n\t\t\t<Option ${opt}="0" />${inner}`;
-    }
-    // 无其它子选项时收回自闭合写法（与 writer 的序列化形式一致）
-    const newUnit = newInner.trim()
-      ? `<Unit filename="${xmlRel}">${newInner}</Unit>`
-      : `<Unit filename="${xmlRel}" />`;
-    const out = raw.replace(pairedRe, newUnit);
-    if (out === raw && newInner !== inner) throw new Error(i18n.t('File "{0}" not found in the .cbp', relativeFilename));
-    if (out !== raw) writeProjectText(cbpPath, out, src.encoding);
-    return;
+  if (findUnitTags(src.text, relativeFilename).length === 0) {
+    throw new Error(i18n.t('File "{0}" not found in the .cbp', relativeFilename));
   }
-
-  // 自闭合节点：启用＝已是缺省状态（无需改写）；禁用＝展开为成对节点写入 "0"
-  selfCloseRe.lastIndex = 0;
-  if (selfCloseRe.test(raw)) {
-    if (enable) return;
-    const newUnit = `<Unit filename="${xmlRel}">\n\t\t\t<Option ${opt}="0" />\n\t\t</Unit>`;
-    const out = raw.replace(selfCloseRe, newUnit);
-    writeProjectText(cbpPath, out, src.encoding);
-    return;
-  }
-
-  throw new Error(i18n.t('File "{0}" not found in the .cbp', relativeFilename));
+  const result = setUnitOptionInCbpText(src.text, relativeFilename, opt, enable);
+  if (result.changed) writeProjectText(cbpPath, result.text, src.encoding);
 }
 
 /** 添加文件到项目（参考 Code::Blocks cbProject::AddFile） */
@@ -7369,7 +7328,7 @@ async function addFilesToProject(filename: string): Promise<void> {
 
     // 按扩展名决定 compilerVar（对应 Code::Blocks 的 C_EXT/RESOURCE_EXT/CPP）
     const ext = path.extname(abs).toLowerCase();
-    const unit = buildUnitXml(rel, ext);
+    const unit = buildUnitXmlForTargets(rel, ext, null);
     addedUnits.push(unit);
     addedCount.value++;
   }
@@ -7397,17 +7356,6 @@ async function addFilesToProject(filename: string): Promise<void> {
   } catch (err) {
     vscode.window.showErrorMessage(i18n.t('Failed to add files: {0}', (err as Error).message));
   }
-}
-
-/** 根据扩展名生成 <Unit> 节点文本（对应 cbProject::AddFile 的 compilerVar 判定）
- *  Code::Blocks 规则（cbproject.cpp AddFile / projectloader.cpp SaveUnit）：
- *    - 仅 ".c" → compilerVar="CC"
- *    - 仅 Windows 平台 ".rc" → compilerVar="WINDRES"
- *    - 其余（.cpp/.cc/.cxx/.h/.hpp/.s/.S 等）→ 默认 CPP，保存时省略 compilerVar 属性
- */
-function buildUnitXml(rel: string, ext: string): string {
-  // 统一走 recursiveAdd 的实现：XML 转义、compilerVar 判定与 Code::Blocks 一致
-  return buildUnitXmlForTargets(rel, ext, null);
 }
 
 /**
@@ -7754,17 +7702,15 @@ async function findFileCommand(node?: any): Promise<void> {
   }
 }
 
-/** 在 </Project> 之前插入 <Unit> 节点（保留原文件格式与原编码） */
+/** 在 <Project> 内插入 <Unit>（优先 <Extensions> 之前；保留原文件格式与原编码） */
 function writeUnitsToCbp(cbpPath: string, units: string[]): void {
   const src = readProjectText(cbpPath);
-  let raw = src.text;
-  // 找到 </Project> 前的缩进；简单做法：在 </Project> 前插入
-  const marker = '</Project>';
-  const idx = raw.lastIndexOf(marker);
-  if (idx === -1) throw new Error(i18n.t('Cannot find the </Project> node'));
-  const insert = units.join('\n') + '\n';
-  raw = raw.slice(0, idx) + insert + raw.slice(idx);
-  writeProjectText(cbpPath, raw, src.encoding);
+  const next = insertUnitsIntoProjectText(src.text, units);
+  if (next === src.text) {
+    if (!/<Project\b/.test(src.text)) throw new Error(i18n.t('Cannot find the </Project> node'));
+    return;
+  }
+  writeProjectText(cbpPath, next, src.encoding);
 }
 
 /** P6：编译器实例结果缓存（键 = id + masterPath + compilerPrograms；配置变化自动换键重建）。

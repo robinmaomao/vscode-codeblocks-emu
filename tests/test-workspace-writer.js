@@ -66,6 +66,15 @@ check('真实文件改依赖', realOut.includes('<Depends filename="dep-lib/dep-
 const realOut2 = setProjectDependencies(real, 'dep-lib/dep-lib.cbp', ['dep-app/dep-app.cbp']);
 check('真实文件给自闭合工程加依赖', realOut2.includes('\t\t<Project filename="dep-lib/dep-lib.cbp">\n\t\t\t<Depends filename="dep-app/dep-app.cbp" />\n\t\t</Project>'), null);
 
+// 8b. 单引号 / 实体 / 单行 Depends / CRLF
+const SQ = `<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>\r\n<CodeBlocks_workspace_file>\r\n\t<Workspace title="w">\r\n\t\t<Project filename='app/a&amp;b.cbp'><Depends filename='lib/lib.cbp'/></Project>\r\n\t</Workspace>\r\n</CodeBlocks_workspace_file>\r\n`;
+const sqOut = setProjectDependencies(SQ, 'app/a&b.cbp', ['lib/lib.cbp', 'extra/extra.cbp']);
+check('单引号 + 实体：命中工程并保留单引号', sqOut.includes("<Project filename='app/a&amp;b.cbp'>"), sqOut.split('\r\n')[3]);
+check('单引号：重写 Depends（新节点按 canonical 双引号）', sqOut.includes('<Depends filename="lib/lib.cbp" />') && sqOut.includes('<Depends filename="extra/extra.cbp" />'), sqOut.split('\r\n').slice(3, 6));
+check('CRLF 保留', (sqOut.match(/\r\n/g) || []).length >= 5 && !/[^\r]\n/.test(sqOut), (sqOut.match(/\r\n/g) || []).length, '>= 5');
+const sqCleared = setProjectDependencies(SQ, 'app/a&b.cbp', []);
+check('单行 Depends 清空后无残留', !sqCleared.includes('<Depends'), sqCleared.split('\r\n')[3]);
+
 // 9. 环路检测
 const deps = { 'a': ['b'], 'b': ['c'] };
 check('有向可达 → 成环', wouldCreateCycle(deps, 'b', 'a') === true, null);

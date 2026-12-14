@@ -1,8 +1,8 @@
 # 测试执行报告（0.10.2 · 滚动更新）
 
 > 生成时间：2026-12-01 ｜ 执行环境：Windows 11 x64 ｜ Node v24.22.3 ｜ w64devkit GCC 16.2 / GDB 18.1
-> 方案见 [测试方案](./strategy.md)；覆盖台账见 [测试覆盖矩阵](./coverage-matrix.md)；性能数据见 [性能基准](./performance-baseline.md)。
-> 本版发布说明见 [release/0.10.2.md](../release/0.10.2.md)；上一版报告见 [0.10.1 测试报告（归档）](./archive/test-report-0.10.1-archive.md)。
+> 方案见 [测试方案](../strategy.md)；覆盖台账见 [测试覆盖矩阵](../coverage-matrix.md)；性能数据见 [性能基准](../performance-baseline.md)。
+> 本版发布说明见 [release/0.10.2.md](../../release/0.10.2.md)；上一版报告见 [0.10.1 测试报告（归档）](./test-report-0.10.1-archive.md)。
 
 ## 1. 分层结果
 
@@ -47,7 +47,7 @@
 | 语言/语法 | 6 | 6 | 100% |
 | DAP 能力 | 30 | 30 | 100% |
 
-> 完整清单见 [测试覆盖矩阵](./coverage-matrix.md)（`npm run coverage:matrix` 生成）。
+> 完整清单见 [测试覆盖矩阵](../coverage-matrix.md)（`npm run coverage:matrix` 生成）。
 > 命令缺口 0 个，设置缺口 0 个。
 
 ## 3. 本版变更与回归范围
@@ -59,7 +59,7 @@
 | 新增断言 | `test-search-exclude-migration` **11**；`test-watcher-exclude` 79→**80**；命令 141→142 |
 | 行为变化 | 扩展**不再向 `search.exclude` 追加任何条目**；旧版写入的条目在升级后自动清理一次（可撤销）；新增诊断命令；`files.watcherExclude` 宽 glob 与 7 个构建/清理入口保持不变（rg 风暴防护无回退） |
 | 文档 | 更新 settings / usage / README / CHANGELOG / decisions（D-22）/ 覆盖矩阵 / 本报告；新增 `docs/release/0.10.2.md` 与发布页；移除文档与测试夹具中的真实工程与目录描述 |
-| 0.10.1 基线 | clangd 外部改动刷新内容见 [0.10.1 测试报告（归档）](./archive/test-report-0.10.1-archive.md) |
+| 0.10.1 基线 | clangd 外部改动刷新内容见 [0.10.1 测试报告（归档）](./test-report-0.10.1-archive.md) |
 
 ## 4. 缺陷与处置
 

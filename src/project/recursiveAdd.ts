@@ -12,6 +12,7 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
+import { buildUnitXml } from './unitText';
 
 /** 递归枚举时跳过的目录名（SCM 控制目录 + 本工程约定的输出目录） */
 export const RECURSIVE_SKIP_DIRS = new Set(['.git', '.hg', '.svn', 'cvs', 'obj', 'bin']);
@@ -55,13 +56,8 @@ export function enumerateRecursiveSourceFiles(rootDir: string): string[] {
   return out;
 }
 
-/** XML 属性值转义（对齐 TiXml 写出行为；目标名可能含 & < " 等） */
-function escXml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
 /**
- * 生成 <Unit> 节点文本。
+ * 生成 <Unit> 节点文本（不含行首缩进；插入函数按目标文件缩进风格补齐）。
  * @param rel  相对项目根的 POSIX 路径
  * @param ext  扩展名（含点，如 '.c'）
  * @param targets 归属目标子集；null/空 = 归属全部目标（不写 Option target，对齐 projectloader.cpp 仅当数量不等才写）
@@ -72,16 +68,5 @@ export function buildUnitXmlForTargets(
   targets: string[] | null,
   isWin32: boolean = process.platform === 'win32',
 ): string {
-  let compilerVar = 'CPP';
-  if (ext === '.c') compilerVar = 'CC';
-  else if (ext === '.rc' && isWin32) compilerVar = 'WINDRES';
-
-  const opts: string[] = [];
-  if (compilerVar !== 'CPP') opts.push(`\t\t\t<Option compilerVar="${compilerVar}" />`);
-  if (targets && targets.length) {
-    for (const t of targets) opts.push(`\t\t\t<Option target="${escXml(t)}" />`);
-  }
-  const filename = escXml(rel);
-  if (opts.length === 0) return `\t\t<Unit filename="${filename}" />`;
-  return `\t\t<Unit filename="${filename}">\n${opts.join('\n')}\n\t\t</Unit>`;
+  return buildUnitXml(rel, ext, targets, isWin32);
 }

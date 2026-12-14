@@ -192,6 +192,8 @@ export class ProjectParser {
       allowBooleanAttributes: true,
       // CDATA 内容（错误正则）保留为文本
       cdataPropName: '__cdata',
+      // 保留注释，序列化时原样写回（未知节点安全透传的一部分）
+      commentPropName: '#comment',
       trimValues: false,
     });
   }
@@ -795,7 +797,11 @@ export class WorkspaceParser {
   private parser: XMLParser;
 
   constructor() {
-    this.parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_' });
+    this.parser = new XMLParser({
+      ignoreAttributes: false,
+      attributeNamePrefix: '@_',
+      commentPropName: '#comment',
+    });
   }
 
   parse(filename: string): Workspace {

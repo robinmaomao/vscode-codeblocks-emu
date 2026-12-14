@@ -47,7 +47,8 @@ fs.writeFileSync(tmp2, cbpParams, 'utf-8');
 const pp = new ProjectParser().parse(tmp2);
 const okParsed = pp.buildTargets[0].executionParameters === '--verbose "a b.txt"';
 const xml2 = serializeProject(pp);
-const okWritten = xml2.includes('parameters="--verbose &quot;a b.txt&quot;"');
+// TinyXML TiXmlAttribute::Print：原始值含 `"` 时改用单引号包裹（内部仍写 &quot;）
+const okWritten = xml2.includes("parameters='--verbose &quot;a b.txt&quot;'");
 pp.buildTargets[0].executionParameters = '';
 const okOmitted = !serializeProject(pp).includes('<Option parameters=');
 console.log('parameters 解析:', okParsed, '转义写出:', okWritten, '空省略:', okOmitted);

@@ -17,6 +17,7 @@ const cbp = [
   '    <Option title="Unknown" />',
   '    <Option compiler="gcc" />',
   '    <PluginData foo="1"><Child bar="2" /></PluginData>',
+  '    <!-- project comment -->',
   '    <Build>',
   '      <Target title="Debug">',
   '        <Option output="bin/Debug/app" prefix_auto="1" extension_auto="1" />',
@@ -29,6 +30,7 @@ const cbp = [
   '      <Option compilerVar="CC" />',
   '      <Option customUnit="yes" />',
   '      <PluginUnitData flag="1" />',
+  '      <!-- unit comment -->',
   '    </Unit>',
   '    <Extensions>',
   '      <codeblocks_project_custom_variables>',
@@ -51,6 +53,9 @@ try {
   check('Unit ?? Option ????', xml.includes('customUnit="yes"'), xml, 'customUnit');
   check('?? compilerVar ???', (xml.match(/compilerVar="CC"/g) || []).length === 1, (xml.match(/compilerVar="CC"/g) || []).length, 1);
   check('Project ????????', (xml.match(/<PluginData/g) || []).length === 1, (xml.match(/<PluginData/g) || []).length, 1);
+  check('未知节点缩进不叠加（无 8 tab）', !xml.includes('\t\t\t\t\t\t\t\t<'), xml.split('\n').filter((l) => l.startsWith('\t\t\t\t\t\t\t\t')), []);
+  check('未知节点自闭合统一 ` />`', !xml.includes('"/>') && xml.includes('<Child bar="2" />'), xml.match(/[^\s]\/>/g), []);
+  check('注释保留（Project / Unit）', xml.includes('<!-- project comment -->') && xml.includes('<!-- unit comment -->'), xml.split('\n').filter((l) => l.includes('<!--')), 'both');
   const out = path.join(dir, 'out.cbp');
   fs.writeFileSync(out, xml, 'utf8');
   const reparsed = new ProjectParser().parse(out);

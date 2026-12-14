@@ -1,7 +1,7 @@
 # Originium IDE for Code::Blocks — Usage Guide
 
 > Language: **English** ｜ [中文](./usage.md)
-> Version: 0.10.2 ｜ Native port of Code::Blocks core features to VS Code, driving GCC / GDB directly, **without** `tasks.json` / `launch.json`.
+> Version: 0.10.3 ｜ Native port of Code::Blocks core features to VS Code, driving GCC / GDB directly, **without** `tasks.json` / `launch.json`.
 
 ---
 
@@ -50,7 +50,7 @@ Originium IDE for Code::Blocks is a "mini IDE kernel": it parses `.cbp` / `.work
 ### 2.1 Install from VSIX
 
 ```powershell
-code --install-extension originium-ide-0.10.2.vsix --force
+code --install-extension originium-ide-0.10.3.vsix --force
 ```
 
 ### 2.2 Build from source
@@ -58,7 +58,7 @@ code --install-extension originium-ide-0.10.2.vsix --force
 ```powershell
 npm install
 npm run package
-code --install-extension originium-ide-0.10.2.vsix --force
+code --install-extension originium-ide-0.10.3.vsix --force
 ```
 
 > `npm run package` = `vsce package` (before packaging, the `vscode:prepublish` hook runs `tsc` compilation (`dist/`, for local testing) + the **esbuild single-file bundle** (`bundle/extension.js`, the release entry));

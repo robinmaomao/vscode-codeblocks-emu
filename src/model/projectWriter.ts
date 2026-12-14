@@ -6,39 +6,106 @@
  * 原始 XML 节点（rawProject）透传，保证「往返」不丢失。
  */
 import { Project, BuildTarget, TargetType, ProjectFile, OptionsRelationType, LinkerExecutableOption, EnvVariable, PLATFORM_ALL, MakeCommandsMap } from './types';
-import { XMLBuilder } from 'fast-xml-parser';
+import { escapeXmlText, formatXmlAttr } from './xml';
 import { defaultCompile, defaultLink, shouldWriteCompilerVar } from './fileTypes';
-
-function esc(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
 
 function unix(p: string): string {
   return p.replace(/\\/g, '/');
+}
+
+function formatAttrs(attrs: Array<[string, string]>): string {
+  return attrs.map(([key, value]) => ` ${formatXmlAttr(key, value)}`).join('');
+}
+
+/** 判断 fast-xml-parser 节点是否为空元素（无属性、无有效子节点/文本） */
+function isEmptyRawNode(value: unknown): boolean {
+  if (value === undefined || value === null || value === '') return true;
+  if (typeof value !== 'object') return String(value).trim() === '';
+  const obj = value as Record<string, unknown>;
+  let hasAttr = false;
+  let hasChild = false;
+  for (const [key, v] of Object.entries(obj)) {
+    if (key.startsWith('@_')) { hasAttr = true; continue; }
+    if (key === '#text') { if (String(v).trim()) hasChild = true; continue; }
+    if (key === '__cdata') { if (String(v).length) hasChild = true; continue; }
+    if (key === '#comment') { if (String(v).trim()) hasChild = true; continue; }
+    // 任何子元素（哪怕自身是空元素）都算有子节点（CB TiXmlElement::NoChildren 语义）
+    hasChild = true;
+  }
+  return !hasAttr && !hasChild;
+}
+
+/**
+ * 递归写出 fast-xml-parser 原始节点（插件自定义数据）。
+ *
+ * 输出格式对齐 TiXmlPrinter：tab 缩进、` />` 自闭合、CDATA 独立成行；
+ * 未知节点因此不会再出现 XMLBuilder 的“二次缩进”损坏。
+ */
+function rawNodeLines(name: string, value: unknown, depth: number): string[] {
+  const indent = '\t'.repeat(depth);
+  if (Array.isArray(value)) return value.flatMap((item) => rawNodeLines(name, item, depth));
+  if (value === undefined || value === null || value === '') return [`${indent}<${name} />`];
+  if (typeof value !== 'object') {
+    return [`${indent}<${name}>${escapeXmlText(String(value))}</${name}>`];
+  }
+
+  const obj = value as Record<string, unknown>;
+  const attrs: Array<[string, string]> = [];
+  const children: Array<[string, unknown]> = [];
+  const textParts: string[] = [];
+  let cdata: string | undefined;
+
+  for (const [key, v] of Object.entries(obj)) {
+    if (key.startsWith('@_')) { attrs.push([key.slice(2), String(v)]); continue; }
+    if (key === '#text') {
+      for (const part of Array.isArray(v) ? v : [v]) textParts.push(String(part));
+      continue;
+    }
+    if (key === '__cdata') { cdata = String(v); continue; }
+    if (key === '#comment') {
+      for (const part of Array.isArray(v) ? v : [v]) children.push(['#comment', part]);
+      continue;
+    }
+    children.push([key, v]);
+  }
+
+  const text = textParts.filter((part) => part.trim() !== '');
+  const hasChildren = children.length > 0;
+
+  if (!hasChildren && cdata === undefined && text.length === 0) {
+    return [`${indent}<${name}${formatAttrs(attrs)} />`];
+  }
+  if (!hasChildren && cdata === undefined && text.length === 1 && !text[0].includes('\n')) {
+    return [`${indent}<${name}${formatAttrs(attrs)}>${escapeXmlText(text[0])}</${name}>`];
+  }
+
+  const lines = [`${indent}<${name}${formatAttrs(attrs)}>`];
+  for (const part of text) {
+    for (const line of part.split(/\r?\n/)) {
+      if (line.trim()) lines.push(`${indent}\t${escapeXmlText(line)}`);
+    }
+  }
+  if (cdata !== undefined) lines.push(`${indent}\t<![CDATA[${cdata}]]>`);
+  for (const [key, v] of children) {
+    if (key === '#comment') lines.push(`${indent}\t<!--${String(v)}-->`);
+    else lines.push(...rawNodeLines(key, v, depth + 1));
+  }
+  lines.push(`${indent}</${name}>`);
+  return lines;
 }
 
 /** 写出原始节点中模型未映射的子元素（插件自定义数据），保持 XML 结构 */
 function writeUnknownChildren(L: string[], indent: string, rawNode: unknown, known: Set<string>): void {
   const raw = Array.isArray(rawNode) ? rawNode[0] : rawNode;
   if (!raw || typeof raw !== 'object') return;
+  const depth = indent.split('\t').length - 1;
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     if (key.startsWith('@_') || key === '#text' || key === '__cdata' || known.has(key)) continue;
-    try {
-      const builder = new XMLBuilder({
-        ignoreAttributes: false,
-        attributeNamePrefix: '@_',
-        format: true,
-        indentBy: '\t',
-        suppressEmptyNode: true,
-      });
-      // 统一为项目其余部分的自闭合写法（`<X />`），便于 diff 与人工阅读
-      const xml = String(builder.build({ [key]: value })).replace(/\/>/g, ' />');
-      for (const line of xml.split('\n')) {
-        if (line.trim()) L.push(indent + line);
-      }
-    } catch {
-      // 无法透传的节点忽略，避免破坏整个工程的保存
+    if (key === '#comment') {
+      for (const part of Array.isArray(value) ? value : [value]) L.push(`${indent}<!--${String(part)}-->`);
+      continue;
     }
+    L.push(...rawNodeLines(key, value, Math.max(0, depth)));
   }
 }
 
@@ -48,21 +115,24 @@ function rawTargetNode(rawProject: unknown, title: string): unknown {
   return targets.find((t) => t?.['@_title'] === title);
 }
 
-/** Unit 原始节点（按 filename 匹配；用于透传未知 Option 属性与插件子元素） */
-function rawUnitNode(rawProject: unknown, relativeFilename: string): unknown {
-  const units = asArray<any>((rawProject as any)?.Unit);
-  const want = relativeFilename.replace(/\\/g, '/').toLowerCase();
-  return units.find((u) => String(u?.['@_filename'] ?? '').replace(/\\/g, '/').toLowerCase() === want);
+type RawOptionAttrs = Array<[string, string]>;
+
+/** 收集一个原始 <Option> 中模型未映射的属性（保留多属性 Option 的完整性） */
+function unknownOptionAttrs(node: unknown, handled: Set<string>): RawOptionAttrs {
+  const out: RawOptionAttrs = [];
+  for (const [key, value] of Object.entries(attrs(node))) {
+    if (!handled.has(key)) out.push([key, value]);
+  }
+  return out;
 }
 
 /** 透传 Unit 级 <Option> 中模型未映射的属性（如插件自定义键） */
-function passthroughUnitOptions(rawUnit: unknown): { key: string; value: string }[] {
+function passthroughUnitOptions(rawUnit: unknown): RawOptionAttrs[] {
   const handled = new Set(['compilerVar', 'compile', 'link', 'weight', 'virtualFolder', 'compiler', 'use', 'buildCommand', 'target']);
-  const out: { key: string; value: string }[] = [];
+  const out: RawOptionAttrs[] = [];
   for (const o of asArray<any>((rawUnit as any)?.Option)) {
-    for (const [key, value] of Object.entries(attrs(o))) {
-      if (!handled.has(key)) out.push({ key, value });
-    }
+    const group = unknownOptionAttrs(o, handled);
+    if (group.length) out.push(group);
   }
   return out;
 }
@@ -81,10 +151,10 @@ export function formatPlatforms(platforms: number): string {
   return s;
 }
 
-/** 从 fast-xml-parser 节点提取属性列表（去掉 @_ 前缀） */
+/** 从 fast-xml-parser 节点提取属性列表（去掉 @_ 前缀；注释/文本节点返回空） */
 function attrs(node: any): Record<string, string> {
   const out: Record<string, string> = {};
-  if (!node) return out;
+  if (!node || typeof node !== 'object') return out;
   for (const [k, v] of Object.entries(node)) {
     if (k.startsWith('@_')) out[k.slice(2)] = String(v);
   }
@@ -98,24 +168,23 @@ function asArray<T>(v: T | T[] | undefined): T[] {
 }
 
 /** 透传项目级 <Option> 中模型未映射的属性（check_files 等；platforms/makefile/pch_mode/execution_dir/extended_obj_names 已显式写出） */
-function passthroughProjectOptions(rawProject: unknown): { key: string; value: string }[] {
+function passthroughProjectOptions(rawProject: unknown): RawOptionAttrs[] {
   const raw = rawProject as any;
   const handled = new Set([
     'title', 'compiler', 'virtualFolders', 'notes', 'show_notes',
     'platforms', 'pch_mode', 'makefile', 'makefile_is_custom', 'execution_dir', 'extended_obj_names',
     'check_files', 'default_target',
   ]);
-  const out: { key: string; value: string }[] = [];
+  const out: RawOptionAttrs[] = [];
   for (const o of asArray<any>(raw?.Option)) {
-    for (const [key, value] of Object.entries(attrs(o))) {
-      if (!handled.has(key)) out.push({ key, value });
-    }
+    const group = unknownOptionAttrs(o, handled);
+    if (group.length) out.push(group);
   }
   return out;
 }
 
 /** 透传目标级 <Option> 中模型未映射的属性（includeInTargetAll 等遗留属性；高字段已显式写出） */
-function passthroughTargetOptions(rawProject: unknown, title: string): { key: string; value: string }[] {
+function passthroughTargetOptions(rawProject: unknown, title: string): RawOptionAttrs[] {
   const raw = rawProject as any;
   const handled = new Set([
     'title', 'type', 'compiler', 'parameters', 'output', 'object_output', 'use_console_runner',
@@ -128,65 +197,75 @@ function passthroughTargetOptions(rawProject: unknown, title: string): { key: st
   const targets = asArray<any>(raw?.Build?.Target);
   const orig = targets.find((t) => t?.['@_title'] === title);
   if (!orig) return [];
-  const out: { key: string; value: string }[] = [];
+  const out: RawOptionAttrs[] = [];
   for (const o of asArray<any>(orig.Option)) {
-    for (const [key, value] of Object.entries(attrs(o))) {
-      if (!handled.has(key)) out.push({ key, value });
-    }
+    const group = unknownOptionAttrs(o, handled);
+    if (group.length) out.push(group);
   }
   return out;
 }
 
 /** 写 <Compiler> 块（空则省略，对齐 CodeBlocks 的 NoChildren → RemoveChild） */
 function writeCompiler(L: string[], indent: string, options: string[], dirs: string[]): void {
-  if (!options.length && !dirs.length) return;
+  const opts = options.filter((o) => o !== '');
+  const directories = dirs.filter((d) => d !== '');
+  if (!opts.length && !directories.length) return;
   L.push(`${indent}<Compiler>`);
-  for (const o of options) L.push(`${indent}\t<Add option="${esc(o)}" />`);
-  for (const d of dirs) L.push(`${indent}\t<Add directory="${esc(unix(d))}" />`);
+  for (const o of opts) L.push(`${indent}\t<Add ${formatXmlAttr('option', o)} />`);
+  for (const d of directories) L.push(`${indent}\t<Add ${formatXmlAttr('directory', unix(d))} />`);
   L.push(`${indent}</Compiler>`);
 }
 
 function writeResourceCompiler(L: string[], indent: string, options: string[], dirs: string[]): void {
-  if (!options.length && !dirs.length) return;
+  const opts = options.filter((o) => o !== '');
+  const directories = dirs.filter((d) => d !== '');
+  if (!opts.length && !directories.length) return;
   L.push(`${indent}<ResourceCompiler>`);
-  for (const o of options) L.push(`${indent}\t<Add option="${esc(o)}" />`);
-  for (const d of dirs) L.push(`${indent}\t<Add directory="${esc(unix(d))}" />`);
+  for (const o of opts) L.push(`${indent}\t<Add ${formatXmlAttr('option', o)} />`);
+  for (const d of directories) L.push(`${indent}\t<Add ${formatXmlAttr('directory', unix(d))} />`);
   L.push(`${indent}</ResourceCompiler>`);
 }
 
 function writeLinker(L: string[], indent: string, options: string[], libs: string[], dirs: string[], linkerExe?: LinkerExecutableOption): void {
   const hasLinkerExe = linkerExe !== undefined && linkerExe !== LinkerExecutableOption.AutoDetect;
-  if (!options.length && !libs.length && !dirs.length && !hasLinkerExe) return;
+  const opts = options.filter((o) => o !== '');
+  const libraries = libs.filter((lib) => lib !== '');
+  const directories = dirs.filter((d) => d !== '');
+  if (!opts.length && !libraries.length && !directories.length && !hasLinkerExe) return;
   L.push(`${indent}<Linker>`);
-  for (const o of options) L.push(`${indent}\t<Add option="${esc(o)}" />`);
-  for (const lib of libs) L.push(`${indent}\t<Add library="${esc(unix(lib))}" />`);
-  for (const d of dirs) L.push(`${indent}\t<Add directory="${esc(unix(d))}" />`);
+  for (const o of opts) L.push(`${indent}\t<Add ${formatXmlAttr('option', o)} />`);
+  for (const lib of libraries) L.push(`${indent}\t<Add ${formatXmlAttr('library', unix(lib))} />`);
+  for (const d of directories) L.push(`${indent}\t<Add ${formatXmlAttr('directory', unix(d))} />`);
   // <LinkerExe value="CCompiler|CppCompiler|Linker">（SaveLinkerExecutable，非 AutoDetect 才写）
   if (hasLinkerExe) {
     const v = linkerExe === LinkerExecutableOption.CCompiler ? 'CCompiler'
       : linkerExe === LinkerExecutableOption.CppCompiler ? 'CppCompiler' : 'Linker';
-    L.push(`${indent}\t<LinkerExe value="${v}" />`);
+    L.push(`${indent}\t<LinkerExe ${formatXmlAttr('value', v)} />`);
   }
   L.push(`${indent}</Linker>`);
 }
 
 function writeExtraCommands(L: string[], indent: string, before: string[], after: string[], alwaysRun?: boolean): void {
-  if (!before.length && !after.length) return;
+  const befores = before.filter((b) => b !== '');
+  const afters = after.filter((a) => a !== '');
+  if (!befores.length && !afters.length) return;
   L.push(`${indent}<ExtraCommands>`);
-  for (const b of before) L.push(`${indent}\t<Add before="${esc(b)}" />`);
-  for (const a of after) L.push(`${indent}\t<Add after="${esc(a)}" />`);
+  for (const b of befores) L.push(`${indent}\t<Add ${formatXmlAttr('before', b)} />`);
+  for (const a of afters) L.push(`${indent}\t<Add ${formatXmlAttr('after', a)} />`);
   // <Mode after="always">（AlwaysRunPostBuildSteps）
-  if (alwaysRun) L.push(`${indent}\t<Mode after="always" />`);
+  if (alwaysRun) L.push(`${indent}\t<Mode ${formatXmlAttr('after', 'always')} />`);
   L.push(`${indent}</ExtraCommands>`);
 }
 
 /** 写 <Environment><Variable name value>（SaveEnvironment，按 name 排序） */
 function writeEnvironment(L: string[], indent: string, vars: EnvVariable[]): void {
-  if (!vars?.length) return;
-  const sorted = [...vars].sort((a, b) => a.name.localeCompare(b.name));
+  const sorted = (vars ?? [])
+    .filter((v) => v.name !== '')
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  if (!sorted.length) return;
   L.push(`${indent}<Environment>`);
   for (const v of sorted) {
-    L.push(`${indent}\t<Variable name="${esc(v.name)}" value="${esc(v.value)}" />`);
+    L.push(`${indent}\t<Variable ${formatXmlAttr('name', v.name)} ${formatXmlAttr('value', v.value)} />`);
   }
   L.push(`${indent}</Environment>`);
 }
@@ -215,6 +294,7 @@ function writeMakeCommands(
   const raw = Array.isArray(rawNode) ? rawNode[0] : rawNode;
   const rawAttrs = attrs(raw);
   const known = new Set(MAKE_COMMAND_ELEMENTS.map(([, element]) => element));
+  const depth = indent.split('\t').length - 1;
   const parts: string[] = [];
   for (const [phase, element] of MAKE_COMMAND_ELEMENTS) {
     const provided = !!commands && Object.prototype.hasOwnProperty.call(commands, phase);
@@ -224,48 +304,20 @@ function writeMakeCommands(
     // 旧格式 <MakeCommands><Build><Option .../></Build></MakeCommands>：无 command 属性但有子节点 → 原样透传
     const hasChildren = !!one && typeof one === 'object' && Object.keys(one).some((k) => !k.startsWith('@_') && k !== '#text');
     if (hasChildren && !modelValue) {
-      try {
-        const builder = new XMLBuilder({
-          ignoreAttributes: false,
-          attributeNamePrefix: '@_',
-          format: true,
-          indentBy: '\t',
-          suppressEmptyNode: true,
-        });
-        const xml = builder.build({ [element]: one });
-        for (const line of String(xml).split('\n')) {
-          if (line.trim()) parts.push(indent + '\t' + line);
-        }
-      } catch {
-        // 忽略无法透传的节点
-      }
+      parts.push(...rawNodeLines(element, one, depth + 1));
       continue;
     }
     // 模型未提供 → 回退原始 XML；模型显式为空 → 视为已清空（不写空 command）
     const value = provided ? modelValue : (one?.['@_command'] ? String(one['@_command']) : undefined);
-    if (value) parts.push(`${indent}\t<${element} command="${esc(value)}" />`);
+    if (value) parts.push(`${indent}\t<${element} ${formatXmlAttr('command', value)} />`);
   }
   // 未知子节点原样保留
   for (const [key, value] of Object.entries(raw ?? {})) {
-    if (key.startsWith('@_') || key === '#text' || known.has(key)) continue;
-    try {
-      const builder = new XMLBuilder({
-        ignoreAttributes: false,
-        attributeNamePrefix: '@_',
-        format: true,
-        indentBy: '\t',
-        suppressEmptyNode: true,
-      });
-      const xml = builder.build({ [key]: value });
-      for (const line of String(xml).split('\n')) {
-        if (line.trim()) parts.push(indent + '\t' + line);
-      }
-    } catch {
-      // 忽略无法透传的节点
-    }
+    if (key.startsWith('@_') || key === '#text' || key === '__cdata' || key === '#comment' || known.has(key)) continue;
+    parts.push(...rawNodeLines(key, value, depth + 1));
   }
   const attrText = Object.entries(rawAttrs)
-    .map(([key, value]) => ` ${key}="${esc(value)}"`)
+    .map(([key, value]) => ` ${formatXmlAttr(key, value)}`)
     .join('');
   if (!parts.length && !attrText) return;
   L.push(`${indent}<MakeCommands${attrText}>`);
@@ -292,141 +344,221 @@ function writeRelations(L: string[], indent: string, t: BuildTarget): void {
   ];
   for (const [type, key] of rels) {
     const v = t.optionRelations[type];
-    if (v !== 3) L.push(`${indent}<Option ${key}="${v}" />`);
+    if (v !== 3) L.push(`${indent}<Option ${formatXmlAttr(key, String(v))} />`);
   }
 }
 
 function writeTarget(L: string[], t: BuildTarget, rawProject: unknown): void {
-  L.push(`\t\t\t<Target title="${esc(t.title)}">`);
-  // 透传目标级未映射 Option
-  for (const { key, value } of passthroughTargetOptions(rawProject, t.title)) {
-    L.push(`\t\t\t\t<Option ${key}="${esc(value)}" />`);
-  }
-  const impLibAttr = t.impLib ? ` imp_lib="${esc(unix(t.impLib))}"` : '';
-  const defFileAttr = t.defFile ? ` def_file="${esc(unix(t.defFile))}"` : '';
-  L.push(`\t\t\t\t<Option output="${esc(unix(t.outputFilename))}" prefix_auto="${t.prefixAuto ? 1 : 0}" extension_auto="${t.extensionAuto ? 1 : 0}"${impLibAttr}${defFileAttr} />`);
-  // R6：工作目录 / deps 目录（对齐 CB ExportTargetAsProject：working_dir != '.'、deps_output != '.deps' 才写）
-  if (t.workingDir && t.workingDir !== '.') {
-    L.push(`\t\t\t\t<Option working_dir="${esc(unix(t.workingDir))}" />`);
-  }
-  if (t.depsOutput && t.depsOutput !== '.deps') {
-    L.push(`\t\t\t\t<Option deps_output="${esc(unix(t.depsOutput))}" />`);
-  }
-  // R6：目标平台过滤（!= spAll 才写，对齐 CB）
+  const indent = '\t\t\t\t';
+  L.push(`\t\t\t<Target ${formatXmlAttr('title', t.title)}>`);
+
+  // 1) platforms（CB 在 output 之前写）
   if (t.platforms !== PLATFORM_ALL) {
-    L.push(`\t\t\t\t<Option platforms="${esc(formatPlatforms(t.platforms))}" />`);
+    L.push(`${indent}<Option ${formatXmlAttr('platforms', formatPlatforms(t.platforms))} />`);
   }
-  if (t.objectOutput && t.objectOutput !== '.objs') {
-    L.push(`\t\t\t\t<Option object_output="${esc(unix(t.objectOutput))}" />`);
+
+  // 2) 非 CommandsOnly 目标才写输出/对象目录（cbProject::GetOutputFilename 对 CommandsOnly 返回空）
+  if (t.targetType !== TargetType.CommandsOnly) {
+    const outputAttrs: Array<[string, string]> = [['output', unix(t.outputFilename)]];
+    if (t.targetType === TargetType.DynamicLib && t.impLib) {
+      outputAttrs.push(['imp_lib', unix(t.impLib)]);
+    }
+    if (t.targetType === TargetType.DynamicLib && t.defFile) {
+      outputAttrs.push(['def_file', unix(t.defFile)]);
+    }
+    outputAttrs.push(['prefix_auto', t.prefixAuto ? '1' : '0']);
+    outputAttrs.push(['extension_auto', t.extensionAuto ? '1' : '0']);
+    L.push(`${indent}<Option${formatAttrs(outputAttrs)} />`);
+
+    if (t.workingDir && t.workingDir !== '.') {
+      L.push(`${indent}<Option ${formatXmlAttr('working_dir', unix(t.workingDir))} />`);
+    }
+    if (t.objectOutput && t.objectOutput !== '.objs') {
+      L.push(`${indent}<Option ${formatXmlAttr('object_output', unix(t.objectOutput))} />`);
+    }
+    if (t.depsOutput && t.depsOutput !== '.deps') {
+      L.push(`${indent}<Option ${formatXmlAttr('deps_output', unix(t.depsOutput))} />`);
+    }
   }
-  L.push(`\t\t\t\t<Option type="${t.targetType}" />`);
-  L.push(`\t\t\t\t<Option compiler="${esc(t.compilerId)}" />`);
-  // 执行参数（<Option parameters>，对齐 SaveTargetOptions；非空才写）
-  if (t.executionParameters) {
-    L.push(`\t\t\t\t<Option parameters="${esc(t.executionParameters)}" />`);
+
+  // 3) 外部依赖 / 附加输出（CB 在 type 之前写）
+  const externalDeps = (t.externalDeps ?? []).filter((d) => d !== '');
+  if (externalDeps.length) {
+    L.push(`${indent}<Option ${formatXmlAttr('external_deps', externalDeps.map((d) => unix(d)).join(';'))} />`);
   }
-  // R6：宿主程序（库/CommandsOnly 目标 Run 用；对齐 CB：host_application 非空才写，且随写终端开关）
-  if (t.hostApplication) {
-    L.push(`\t\t\t\t<Option host_application="${esc(unix(t.hostApplication))}" />`);
-    L.push(`\t\t\t\t<Option run_host_application_in_terminal="${t.runHostApplicationInTerminal ? 1 : 0}" />`);
+  const additionalOutput = (t.additionalOutput ?? []).filter((d) => d !== '');
+  if (additionalOutput.length) {
+    L.push(`${indent}<Option ${formatXmlAttr('additional_output', additionalOutput.map((d) => unix(d)).join(';'))} />`);
   }
+
+  // 4) 目标类型 / 编译器 / 执行参数
+  L.push(`${indent}<Option ${formatXmlAttr('type', String(t.targetType))} />`);
+  L.push(`${indent}<Option ${formatXmlAttr('compiler', t.compilerId)} />`);
   if (t.targetType === TargetType.ConsoleOnly && !t.useConsoleRunner) {
-    L.push('\t\t\t\t<Option use_console_runner="0" />');
+    L.push(`${indent}<Option ${formatXmlAttr('use_console_runner', '0')} />`);
   }
+  if (t.executionParameters) {
+    L.push(`${indent}<Option ${formatXmlAttr('parameters', t.executionParameters)} />`);
+  }
+  if (t.hostApplication) {
+    L.push(`${indent}<Option ${formatXmlAttr('host_application', unix(t.hostApplication))} />`);
+    L.push(`${indent}<Option ${formatXmlAttr('run_host_application_in_terminal', t.runHostApplicationInTerminal ? '1' : '0')} />`);
+  }
+
   if ((t.targetType === TargetType.StaticLib || t.targetType === TargetType.DynamicLib) && t.createDefFile) {
-    L.push('\t\t\t\t<Option createDefFile="1" />');
+    L.push(`${indent}<Option ${formatXmlAttr('createDefFile', '1')} />`);
   }
   if (t.targetType === TargetType.DynamicLib && t.createStaticLib) {
-    L.push('\t\t\t\t<Option createStaticLib="1" />');
+    L.push(`${indent}<Option ${formatXmlAttr('createStaticLib', '1')} />`);
   }
-  // 外部依赖 / 附加输出（C2：分号列表、Unix 路径；非空才写；未编辑时模型值来自解析，与原始一致）
-  if (t.externalDeps?.length) {
-    L.push(`\t\t\t\t<Option external_deps="${esc(t.externalDeps.map((d) => unix(d)).join(';'))}" />`);
+  writeRelations(L, indent, t);
+  // 目标级未映射 Option 固定追加在已知 Option 之后（保持相对顺序）
+  for (const group of passthroughTargetOptions(rawProject, t.title)) {
+    L.push(`${indent}<Option${formatAttrs(group)} />`);
   }
-  if (t.additionalOutput?.length) {
-    L.push(`\t\t\t\t<Option additional_output="${esc(t.additionalOutput.map((d) => unix(d)).join(';'))}" />`);
-  }
-  writeRelations(L, '\t\t\t\t', t);
-  // 目标级构建脚本（对齐 SaveUnit：Script 在 Compiler 之前）
+
+  // 5) 构建脚本 / 编译选项 / 链接选项 / 命令 / 环境 / make 命令
   for (const s of t.buildScripts ?? []) {
-    L.push(`\t\t\t\t<Script file="${esc(unix(s))}" />`);
+    L.push(`${indent}<Script ${formatXmlAttr('file', unix(s))} />`);
   }
-  writeCompiler(L, '\t\t\t\t', t.compilerOptions, t.includeDirs);
-  writeResourceCompiler(L, '\t\t\t\t', t.resourceCompilerOptions, t.resourceIncludeDirs);
-  writeLinker(L, '\t\t\t\t', t.linkerOptions, t.linkLibs, t.libDirs, t.linkerExecutable);
-  writeExtraCommands(L, '\t\t\t\t', t.commandsBeforeBuild, t.commandsAfterBuild, t.alwaysRunPostBuildSteps);
-  writeEnvironment(L, '\t\t\t\t', t.envVars);
-  writeMakeCommands(L, t.makeCommands, targetMakeCommands(rawProject, t.title), '\t\t\t\t');
+  writeCompiler(L, indent, t.compilerOptions, t.includeDirs);
+  writeResourceCompiler(L, indent, t.resourceCompilerOptions, t.resourceIncludeDirs);
+  writeLinker(L, indent, t.linkerOptions, t.linkLibs, t.libDirs, t.linkerExecutable);
+  writeExtraCommands(L, indent, t.commandsBeforeBuild, t.commandsAfterBuild, t.alwaysRunPostBuildSteps);
+  writeEnvironment(L, indent, t.envVars);
+  writeMakeCommands(L, t.makeCommands, targetMakeCommands(rawProject, t.title), indent);
+
   // 插件自定义目标子元素（模型未映射）原样透传
-  writeUnknownChildren(L, '\t\t\t\t', rawTargetNode(rawProject, t.title), new Set([
+  writeUnknownChildren(L, indent, rawTargetNode(rawProject, t.title), new Set([
     'Option', 'Compiler', 'ResourceCompiler', 'Linker', 'ExtraCommands', 'MakeCommands', 'Environment', 'Script',
   ]));
   L.push('\t\t\t</Target>');
 }
 
+/** `<Option>` 属性名对应的 SaveUnit 顺序（未知属性排最后） */
+function unitOptionRank(keys: string[]): number {
+  const has = (name: string): boolean => keys.includes(name);
+  if (has('compilerVar')) return 0;
+  if (has('compile')) return 1;
+  if (has('link')) return 2;
+  if (has('weight')) return 3;
+  if (has('virtualFolder')) return 4;
+  if (has('glob')) return 5;
+  if (has('compiler') && has('buildCommand')) return 6;
+  if (has('target')) return 7;
+  return 8;
+}
+
 function writeUnit(L: string[], f: ProjectFile, totalTargets: number, rawUnit?: unknown): void {
-  const opts: string[] = [];
+  const baseAttrs: Array<[string, string]> = [];
   // compilerVar：对齐 SaveUnit 的按扩展名默认值条件（.c→CC、Win .rc→WINDRES、其它→CPP）
   if (shouldWriteCompilerVar(f.relativeFilename, f.compilerVar)) {
-    opts.push(`compilerVar="${esc(f.compilerVar)}"`);
+    baseAttrs.push(['compilerVar', f.compilerVar]);
   }
   // compile/link：对齐 SaveUnit 的「不等于该文件类型默认值才写」
   if (f.compile !== defaultCompile(f.relativeFilename)) {
-    opts.push(`compile="${f.compile ? '1' : '0'}"`);
+    baseAttrs.push(['compile', f.compile ? '1' : '0']);
   }
   if (f.link !== defaultLink(f.relativeFilename)) {
-    opts.push(`link="${f.link ? '1' : '0'}"`);
+    baseAttrs.push(['link', f.link ? '1' : '0']);
   }
-  if (f.weight !== 50) opts.push(`weight="${f.weight}"`);
-  if (f.virtualFolder) opts.push(`virtualFolder="${esc(unix(f.virtualFolder))}"`);
+  if (f.weight !== 50) baseAttrs.push(['weight', String(f.weight)]);
+  if (f.virtualFolder) baseAttrs.push(['virtualFolder', unix(f.virtualFolder)]);
+
+  const customOptions: string[] = [];
   for (const [compiler, c] of Object.entries(f.customBuildCommands)) {
     if (!c || !c.command) continue;
-    opts.push(`compiler="${esc(compiler)}" use="${c.use ? '1' : '0'}" buildCommand="${esc(c.command.replace(/\n/g, '\\n'))}"`);
+    customOptions.push(
+      `${formatXmlAttr('compiler', compiler)} ${formatXmlAttr('use', c.use ? '1' : '0')} ${formatXmlAttr('buildCommand', c.command.replace(/\n/g, '\\n'))}`,
+    );
   }
-  // 文件目标数 != 项目目标数 时才写 target（数量相等 = 默认属于所有目标）
-  if (f.buildTargets.length !== totalTargets) {
-    if (f.buildTargets.length === 0) {
-      opts.push('target="<{~None~}>"');
-    } else {
-      for (const bt of f.buildTargets) opts.push(`target="${esc(bt)}"`);
-    }
+
+  const targetAttrs: Array<[string, string]> = [];
+  // CB SaveUnit：显式目标只在「数量 != 项目目标数」时逐个写；0 个目标时总是写伪目标
+  if (f.buildTargets.length === 0) {
+    targetAttrs.push(['target', '<{~None~}>']);
+  } else if (f.buildTargets.length !== totalTargets) {
+    for (const bt of f.buildTargets) targetAttrs.push(['target', bt]);
   }
-  // 插件自定义 Option 属性（模型未映射）原样透传
-  for (const { key, value } of passthroughUnitOptions(rawUnit)) {
-    opts.push(`${key}="${esc(value)}"`);
-  }
+  // 插件自定义 Option 属性（模型未映射）原样透传（一个原始 Option 仍写成一个 Option）
+  const passthroughOptions: RawOptionAttrs[] = passthroughUnitOptions(rawUnit);
+
   const hasUnknownChildren = !!rawUnit && typeof rawUnit === 'object'
-    && Object.keys(rawUnit as Record<string, unknown>).some((k) => !k.startsWith('@_') && k !== '#text' && k !== '__cdata' && k !== 'Option');
-  if (opts.length === 0 && !hasUnknownChildren) {
-    L.push(`\t\t<Unit filename="${esc(f.relativeFilename)}" />`);
+    && Object.keys(rawUnit as Record<string, unknown>).some((k) =>
+      !k.startsWith('@_') && k !== '#text' && k !== '__cdata' && k !== '#comment' && k !== 'Option');
+
+  const optionItems: Array<{ rank: number; order: number; text: string }> = [];
+  let order = 0;
+  for (const [key, value] of baseAttrs) {
+    optionItems.push({ rank: unitOptionRank([key]), order: order++, text: formatXmlAttr(key, value) });
+  }
+  for (const option of customOptions) {
+    optionItems.push({ rank: 6, order: order++, text: option });
+  }
+  for (const [key, value] of targetAttrs) {
+    optionItems.push({ rank: 7, order: order++, text: formatXmlAttr(key, value) });
+  }
+  for (const group of passthroughOptions) {
+    optionItems.push({
+      rank: unitOptionRank(group.map(([key]) => key)),
+      order: order++,
+      text: formatAttrs(group).trim(),
+    });
+  }
+  optionItems.sort((a, b) => (a.rank === b.rank ? a.order - b.order : a.rank - b.rank));
+
+  if (!optionItems.length && !hasUnknownChildren) {
+    L.push(`\t\t<Unit ${formatXmlAttr('filename', f.relativeFilename)} />`);
   } else {
-    L.push(`\t\t<Unit filename="${esc(f.relativeFilename)}">`);
-    for (const o of opts) L.push(`\t\t\t<Option ${o} />`);
+    L.push(`\t\t<Unit ${formatXmlAttr('filename', f.relativeFilename)}>`);
+    for (const item of optionItems) L.push(`\t\t\t<Option ${item.text} />`);
     writeUnknownChildren(L, '\t\t\t', rawUnit, new Set(['Option']));
     L.push('\t\t</Unit>');
   }
 }
 
 function writeExtensions(L: string[], extensions: unknown): void {
-  if (extensions === undefined || extensions === null || extensions === '') {
+  const raw = Array.isArray(extensions) ? extensions[0] : extensions;
+  if (!raw || typeof raw !== 'object') {
     L.push('\t\t<Extensions />');
     return;
   }
-  try {
-    const builder = new XMLBuilder({
-      ignoreAttributes: false,
-      attributeNamePrefix: '@_',
-      format: true,
-      indentBy: '\t',
-      suppressEmptyNode: true,
-    });
-    const xml = builder.build({ Extensions: extensions });
-    for (const line of xml.split('\n')) {
-      if (line.trim()) L.push('\t\t' + line);
+
+  const entries: Array<{ key: string; value: unknown; index: number }> = [];
+  const comments: string[] = [];
+  let index = 0;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (key.startsWith('@_') || key === '#text' || key === '__cdata') continue;
+    if (key === '#comment') {
+      for (const part of Array.isArray(value) ? value : [value]) comments.push(String(part));
+      continue;
     }
-  } catch {
-    L.push('\t\t<Extensions />');
+    for (const item of Array.isArray(value) ? value : [value]) {
+      entries.push({ key, value: item, index: index++ });
+    }
   }
+
+  // CB ProjectLoader::ExportTargetAsProject：按标签名 + 原索引排序，跳过空元素
+  entries.sort((a, b) => (a.key === b.key ? a.index - b.index : a.key < b.key ? -1 : 1));
+  const kept = entries.filter((entry) => !isEmptyRawNode(entry.value));
+  if (!kept.length && !comments.length) {
+    L.push('\t\t<Extensions />');
+    return;
+  }
+
+  L.push('\t\t<Extensions>');
+  for (const entry of kept) L.push(...rawNodeLines(entry.key, entry.value, 3));
+  // CB 会丢弃注释；这里保留（放在直接子元素之后，内容不丢）
+  for (const comment of comments) L.push(`\t\t\t<!--${comment}-->`);
+  L.push('\t\t</Extensions>');
+}
+
+/** 工程根路径比较（去尾斜杠；Windows 大小写不敏感） */
+function sameProjectPath(a: string, b: string): boolean {
+  const norm = (p: string): string => unix(p).replace(/\/+$/, '');
+  const na = norm(a);
+  const nb = norm(b);
+  return process.platform === 'win32' ? na.toLowerCase() === nb.toLowerCase() : na === nb;
 }
 
 /** 将 Project 模型序列化为 .cbp XML 文本 */
@@ -436,69 +568,75 @@ export function serializeProject(project: Project): string {
   L.push('<CodeBlocks_project_file>');
   L.push('\t<FileVersion major="1" minor="6" />');
   L.push('\t<Project>');
-  L.push(`\t\t<Option title="${esc(project.title)}" />`);
-  // R7：工程级高级选项（对齐 CB ExportTargetAsProject 的写出条件）
+
+  // ---- 项目级 Option：严格按 ProjectLoader::ExportTargetAsProject 的顺序 ----
+  L.push(`\t\t<Option ${formatXmlAttr('title', project.title)} />`);
   if (project.platforms !== PLATFORM_ALL) {
-    L.push(`\t\t<Option platforms="${esc(formatPlatforms(project.platforms))}" />`);
+    L.push(`\t\t<Option ${formatXmlAttr('platforms', formatPlatforms(project.platforms))} />`);
   }
   if (project.makefile && project.makefile !== 'Makefile') {
-    L.push(`\t\t<Option makefile="${esc(unix(project.makefile))}" />`);
+    L.push(`\t\t<Option ${formatXmlAttr('makefile', unix(project.makefile))} />`);
   }
   if (project.makefileIsCustom) {
-    L.push('\t\t<Option makefile_is_custom="1" />');
+    L.push(`\t\t<Option ${formatXmlAttr('makefile_is_custom', '1')} />`);
   }
-  if (project.executionDir) {
-    L.push(`\t\t<Option execution_dir="${esc(unix(project.executionDir))}" />`);
+  // CB 只在 execution_dir != 工程根时写
+  if (project.executionDir && !sameProjectPath(project.executionDir, project.basePath)) {
+    L.push(`\t\t<Option ${formatXmlAttr('execution_dir', unix(project.executionDir))} />`);
   }
   if (project.pchMode !== 1) {
-    L.push(`\t\t<Option pch_mode="${project.pchMode}" />`);
+    L.push(`\t\t<Option ${formatXmlAttr('pch_mode', String(project.pchMode))} />`);
   }
-  // 默认执行目标（对齐 CB projectloader.cpp:1506：非空且不等于第一个目标才写）
+  // 默认执行目标（CB projectloader.cpp:1506：非空且不等于第一个目标才写）
   if (project.defaultExecuteTarget && project.defaultExecuteTarget !== (project.buildTargets[0]?.title ?? '')) {
-    L.push(`\t\t<Option default_target="${esc(project.defaultExecuteTarget)}" />`);
+    L.push(`\t\t<Option ${formatXmlAttr('default_target', project.defaultExecuteTarget)} />`);
   }
-  for (const { key, value } of passthroughProjectOptions(project.rawProject)) {
-    L.push(`\t\t<Option ${key}="${esc(value)}" />`);
-  }
-  L.push(`\t\t<Option compiler="${esc(project.compilerId)}" />`);
+  L.push(`\t\t<Option ${formatXmlAttr('compiler', project.compilerId)} />`);
   if (project.virtualFolders.length) {
-    L.push(`\t\t<Option virtualFolders="${esc(project.virtualFolders.join(';'))}" />`);
+    L.push(`\t\t<Option ${formatXmlAttr('virtualFolders', project.virtualFolders.map((v) => unix(v)).join(';'))} />`);
   }
   if (project.extendedObjNames) {
-    L.push('\t\t<Option extended_obj_names="1" />');
+    L.push(`\t\t<Option ${formatXmlAttr('extended_obj_names', '1')} />`);
   }
-  if (!project.checkForExternallyModifiedFiles) {
-    L.push('\t\t<Option check_files="0" />');
-  }
+  // show_notes 在 check_files 之前（CB 顺序）
   if (project.showNotesOnLoad || project.notes) {
-    const show = project.showNotesOnLoad ? 1 : 0;
+    const show = project.showNotesOnLoad ? '1' : '0';
     if (project.notes) {
-      L.push(`\t\t<Option show_notes="${show}">`);
-      L.push(`\t\t\t<notes><![CDATA[${project.notes}]]></notes>`);
+      L.push(`\t\t<Option ${formatXmlAttr('show_notes', show)}>`);
+      L.push('\t\t\t<notes>');
+      L.push(`\t\t\t\t<![CDATA[${project.notes}]]>`);
+      L.push('\t\t\t</notes>');
       L.push('\t\t</Option>');
     } else {
-      L.push(`\t\t<Option show_notes="${show}" />`);
+      L.push(`\t\t<Option ${formatXmlAttr('show_notes', show)} />`);
     }
   }
+  if (!project.checkForExternallyModifiedFiles) {
+    L.push(`\t\t<Option ${formatXmlAttr('check_files', '0')} />`);
+  }
+  // 未映射的项目 Option 追加在已知项之后（CB 会丢弃，这里以数据安全优先）
+  for (const group of passthroughProjectOptions(project.rawProject)) {
+    L.push(`\t\t<Option${formatAttrs(group)} />`);
+  }
 
-  // 项目级 MakeCommands（对齐 ExportTargetAsProject：位于 <Build> 之前）
+  // 项目级 MakeCommands 位于 <Build> 之前
   writeMakeCommands(L, project.makeCommands, (project.rawProject as any)?.MakeCommands, '\t\t');
 
   L.push('\t\t<Build>');
+  // CB：先写项目级构建脚本，再写 Target，最后写项目级 Environment
+  for (const s of project.buildScripts ?? []) {
+    L.push(`\t\t\t<Script ${formatXmlAttr('file', unix(s))} />`);
+  }
   for (const t of project.buildTargets) {
     writeTarget(L, t, project.rawProject);
   }
-  for (const s of project.buildScripts ?? []) {
-    L.push(`\t\t\t<Script file="${esc(unix(s))}" />`);
-  }
-  // 项目级环境变量（<Build><Environment>，位于 Target 之后）
-  writeEnvironment(L, '\t\t', project.envVars);
+  writeEnvironment(L, '\t\t\t', project.envVars);
   L.push('\t\t</Build>');
 
   if (project.virtualTargets.length) {
     L.push('\t\t<VirtualTargets>');
     for (const vt of project.virtualTargets) {
-      L.push(`\t\t\t<Add alias="${esc(vt.title)}" targets="${esc(vt.targets.join(';'))}" />`);
+      L.push(`\t\t\t<Add ${formatXmlAttr('alias', vt.title)} ${formatXmlAttr('targets', vt.targets.join(';'))} />`);
     }
     L.push('\t\t</VirtualTargets>');
   }
@@ -508,26 +646,40 @@ export function serializeProject(project: Project): string {
   writeLinker(L, '\t\t', project.linkerOptions, project.linkLibs, project.libDirs);
   writeExtraCommands(L, '\t\t', project.commandsBeforeBuild, project.commandsAfterBuild, project.alwaysRunPostBuildSteps);
 
+  // UnitsGlob 在 Unit 之前原样透传（CB 先写 glob，再写按文件名排序的 Unit）
+  for (const glob of asArray<any>((project.rawProject as any)?.UnitsGlob)) {
+    L.push(...rawNodeLines('UnitsGlob', glob, 2));
+  }
+
   // Unit 原始节点索引：透传未知 Option 属性与插件子元素（避免逐文件 O(n²) 查找）
   const rawUnitByRel = new Map<string, unknown>();
   for (const u of asArray<any>((project.rawProject as any)?.Unit)) {
     const name = String(u?.['@_filename'] ?? '').replace(/\\/g, '/').toLowerCase();
     if (name) rawUnitByRel.set(name, u);
   }
-  for (const f of project.files) {
-    // 不保存自动生成文件（对齐 projectloader.cpp:1794-1795：do not save auto-generated files）
-    if (f.autoGeneratedBy) continue;
-    writeUnit(L, f, project.buildTargets.length, rawUnitByRel.get(f.relativeFilename.replace(/\\/g, '/').toLowerCase()));
+
+  // CB 用 ProjectFile::CompareProjectFiles（relativeFilename 排序）后写 Unit
+  const files = project.files
+    .filter((f) => !f.autoGeneratedBy) // projectloader.cpp:1794-1795
+    .slice()
+    .sort((a, b) => {
+      const an = unix(a.relativeFilename);
+      const bn = unix(b.relativeFilename);
+      return an < bn ? -1 : an > bn ? 1 : 0;
+    });
+  for (const f of files) {
+    writeUnit(L, f, project.buildTargets.length, rawUnitByRel.get(unix(f.relativeFilename).toLowerCase()));
   }
 
   writeExtensions(L, project.extensions);
 
   // 插件自定义项目子元素（模型未映射）原样透传
   writeUnknownChildren(L, '\t\t', project.rawProject, new Set([
-    'Option', 'Build', 'VirtualTargets', 'Compiler', 'ResourceCompiler', 'Linker', 'ExtraCommands', 'Unit', 'Extensions', 'MakeCommands',
+    'Option', 'Build', 'VirtualTargets', 'Compiler', 'ResourceCompiler', 'Linker', 'ExtraCommands',
+    'UnitsGlob', 'Unit', 'Extensions', 'MakeCommands',
   ]));
 
   L.push('\t</Project>');
   L.push('</CodeBlocks_project_file>');
-  return L.join('\n');
+  return L.join('\n') + '\n';
 }
