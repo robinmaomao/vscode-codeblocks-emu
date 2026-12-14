@@ -86,10 +86,12 @@ check('XML 转义（& < > "）', u7.includes('a&amp;b.cpp') && u7.includes('&lt;
   const raw = fs.readFileSync(cbpCopy, 'utf-8');
   const next = insertUnitsIntoProjectText(raw, units);
   fs.writeFileSync(cbpCopy, next, 'utf-8');
+  // CI 的 Windows checkout 会把 fixture 转成 CRLF；断言按逻辑换行归一，避免依赖检出配置
+  const nextLf = next.replace(/\r\n/g, '\n');
   check('端到端：插入位置在 <Extensions> 之前且缩进正确',
-    next.indexOf('<Unit filename="rec/main.c"') < next.indexOf('<Extensions />')
-    && next.includes('\t\t<Unit filename="rec/main.c">\n\t\t\t<Option compilerVar="CC" />\n\t\t</Unit>'),
-    next.split('\n').filter((l) => l.includes('rec/') || l.includes('<Extensions')), 'before Extensions');
+    nextLf.indexOf('<Unit filename="rec/main.c"') < nextLf.indexOf('<Extensions />')
+    && nextLf.includes('\t\t<Unit filename="rec/main.c">\n\t\t\t<Option compilerVar="CC" />\n\t\t</Unit>'),
+    nextLf.split('\n').filter((l) => l.includes('rec/') || l.includes('<Extensions')), 'before Extensions');
 
   const after = new ProjectParser().parse(cbpCopy);
   const added = after.files.filter((f) => f.relativeFilename.startsWith('rec/'));

@@ -60,7 +60,9 @@ check('往返依赖解析', JSON.stringify(ws.dependencies['app/app.cbp']) === J
 
 // 8. 真实工程文件（test-project/dep-test.workspace）不动盘修改
 const realPath = path.resolve(__dirname, '../test-project/dep-test.workspace');
-const real = fs.readFileSync(realPath, 'utf-8');
+// CI 的 Windows checkout 会把 fixture 转成 CRLF；本组只验证依赖逻辑，按 LF 归一
+// （CRLF 的定点写回保留由 8b 单独覆盖）
+const real = fs.readFileSync(realPath, 'utf-8').replace(/\r\n/g, '\n');
 const realOut = setProjectDependencies(real, 'dep-app/dep-app.cbp', ['dep-lib/dep-lib.cbp']);
 check('真实文件改依赖', realOut.includes('<Depends filename="dep-lib/dep-lib.cbp" />') && realOut.includes('<Project filename="dep-lib/dep-lib.cbp" />'), null);
 const realOut2 = setProjectDependencies(real, 'dep-lib/dep-lib.cbp', ['dep-app/dep-app.cbp']);
