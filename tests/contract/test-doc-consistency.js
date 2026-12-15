@@ -347,6 +347,37 @@ function checkVersionMarkers(pkgVersion, docsByRel) {
   return v;
 }
 
+// ---------- D6 敏感信息（真实工程名 / 文件名 / 宏名 / 个人路径） ----------
+
+/**
+ * 禁止出现在文档中的真实标识（按 docs/README.md「敏感信息约定」）。
+ * 每一项都必须能被替换成中性占位符，不能靠「看起来像示例」豁免。
+ */
+const PRIVACY_DENY = [
+  { re: /boombox/i, hint: '内部工程代号 → demo_*' },
+  { re: /config_boombox/i, hint: '内部配置头名 → demo_config.h' },
+  { re: /\bBTHID\b/i, hint: '内部功能宏 → FEATURE_X' },
+  { re: /\bFUNC_[A-Z0-9_]+\b/, hint: '真实功能宏名 → FEATURE_X' },
+  { re: /ab_gatt/i, hint: '真实工程文件 → demo_app.c' },
+  { re: /\bfunc_bt\b/i, hint: '真实工程文件 → demo_unit.c' },
+  // 个人目录：用户主目录形式与常见“私人/内部/个人”目录名（规则本身不得写出真实目录名）
+  { re: /[A-Za-z]:\\\\?(?:Users\\\\?|私人|内部|个人)/i, hint: '个人目录 → D:\\work\\demo-workspace' },
+];
+
+function checkDocPrivacy(docs /* [{rel, text}] */) {
+  const v = [];
+  for (const { rel, text } of docs) {
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      for (const { re, hint } of PRIVACY_DENY) {
+        const m = lines[i].match(re);
+        if (m) v.push(`${rel}:${i + 1} 含敏感标识「${m[0]}」；应改为 ${hint}`);
+      }
+    }
+  }
+  return v;
+}
+
 // ---------- 运行 ----------
 
 const existsDoc = (rel) => fs.existsSync(path.join(ROOT, rel));
@@ -377,6 +408,7 @@ function runAll() {
     [`D3 主文档命令存在（${mainDocs.length} 份文档）`, checkDocCommands(mainDocs, pkg, existsDoc)],
     [`D4 文档相对链接可解析（${linkDocs.length} 份文档）`, checkDocLinks(linkDocs, linkExists)],
     ['D5 版本标记 == package.json version', checkVersionMarkers(pkg.version, docsByRel)],
+    ['D6 文档无真实工程名/文件名/宏名/个人路径', checkDocPrivacy(linkDocs)],
   ];
 }
 
@@ -443,6 +475,14 @@ if (process.argv.includes('--self-test')) {
     () => checkVersionMarkers(pkg.version, { 'docs/guide/usage.md': usage.replace(new RegExp(`^>\\s*版本：${VERSION_RE}`, 'm'), '> 版本：0.0.1'), 'docs/dev/progress.md': progress }), '版本');
   expectViolation('D5 篡改「当前版本」标记',
     () => checkVersionMarkers(pkg.version, { 'docs/guide/usage.md': usage, 'docs/dev/progress.md': progress.replace(new RegExp(`当前版本\\s*\\*\\*${VERSION_RE}\\*\\*`), '当前版本 **0.0.1**') }), '当前版本');
+
+  expectClean('D6 基线（README）', checkDocPrivacy([{ rel: 'README.md', text: readme }]));
+  expectViolation('D6 注入内部工程代号',
+    () => checkDocPrivacy([{ rel: 'README.md', text: readme + '\n内部代号 config_boombox.h\n' }]), 'config_boombox');
+  expectViolation('D6 注入真实功能宏',
+    () => checkDocPrivacy([{ rel: 'README.md', text: readme + '\n#if FUNC_BTHID_EN\n' }]), 'FUNC_BTHID_EN');
+  expectViolation('D6 注入个人目录',
+    () => checkDocPrivacy([{ rel: 'README.md', text: readme + '\n路径 C:\\\\Users\\\\someone\\\\project\n' }]), '个人目录');
 
   console.log(`\ndoc-consistency 自证: ${stPass} pass, ${stFail} fail`);
   process.exit(stFail ? 1 : 0);

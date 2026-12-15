@@ -54,7 +54,8 @@ const scope = {
   databaseDir: dbDir,
   headerFlags: ['--target=riscv32-elf', '-I', 'X:/inc', '-include', 'global.h', '-isystem', 'X:/sys', '-ferror-limit=0'],
   headerContexts: [
-    { pathMatch: 'X:/inc/.*\\.h$', flags: ['-include', 'X:/cache/context-abc123.h'] },
+    { pathMatch: 'X:/inc/.*\\.h$', flags: ['-DFEATURE=1', '-DEXPR=(FEATURE + 1)'] },
+    { pathMatch: 'X:/weird/.*\\.h$', flags: ['-DSTR=a # b', '-DEQ=x:y'] },
     { pathMatch: 'X:/empty/.*\\.h$', flags: [] },
   ],
   suppressedWarnings: ['-Wunused-function', 'redefinition_different_typedef'],
@@ -80,7 +81,12 @@ check('头文件子片段含 --target 回退', text.includes('- --target=riscv32
 check('头文件子片段含 -include 基础头', text.includes('- -include'), null);
 check('头文件子片段含 -isystem', text.includes('- -isystem'), null);
 check('头文件宏上下文片段写入 PathMatch', text.includes("PathMatch: 'X:/inc/.*\\.h$'"), null);
-check('头文件宏上下文片段写入 -include context', text.includes('- X:/cache/context-abc123.h'), null);
+check('头文件回退 PathMatch 覆盖全部头文件扩展名', text.includes('/.*\\.(h|hh|hpp|hxx|h\\+\\+|inl|inc|ipp|tpp|tcc|cuh)$'), null);
+check('头文件宏上下文片段写入 -D', text.includes("- '-DFEATURE=1'"), null);
+check('含空格的宏值用 YAML 单引号包裹', text.includes("- '-DEXPR=(FEATURE + 1)'"), null);
+check('宏值含 # / : 时保持单个 YAML 字符串', text.includes("- '-DSTR=a # b'") && text.includes("- '-DEQ=x:y'"), null);
+check('非 -D 的 flag 保持历史写法（不额外加引号）', text.includes('- --target=riscv32-elf') && text.includes('- -ferror-limit=0'), null);
+check('不再写入 -include context', !text.includes('context-abc123.h') && !text.includes('-include context'), null);
 check('空 flags 的上下文片段不写入', !text.includes('X:/empty/'), null);
 check('片段标记成对', text.includes('codeblocks-vscode') && /begin <<<[\s\S]*end <<</.test(text), null);
 // 原子写（临时文件 + 重命名）：clangd 监听 config.yaml，避免读到半截内容；写入后不应残留 .tmp

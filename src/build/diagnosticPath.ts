@@ -2,10 +2,10 @@
  * 构建诊断的「文件 + 行」解析（纯模块，无 vscode 依赖，便于单测）。
  *
  * 背景：链接期错误（`ld` / `gcc` 汇总）的行形态与编译错误不同，常被解析成不合理的位置：
- *  - `func_bt.c:(.text.func_bt_warning_discon+0x2e): undefined reference to 'x'`
- *    → 解析器把整串 `func_bt.c:(.text…)` 当作文件名，且没有行号 ⇒ 跳到不存在的文件、无法定位；
- *  - `func_bt.c:12: undefined reference to 'x'` → 文件名吞掉 `:12`。
- * 另外链接命令的 cwd 通常是工程执行目录，`func_bt.c` 相对路径 join 后往往不存在
+ *  - `demo_unit.c:(.text.demo_fn+0x2e): undefined reference to 'x'`
+ *    → 解析器把整串 `demo_unit.c:(.text…)` 当作文件名，且没有行号 ⇒ 跳到不存在的文件、无法定位；
+ *  - `demo_unit.c:12: undefined reference to 'x'` → 文件名吞掉 `:12`。
+ * 另外链接命令的 cwd 通常是工程执行目录，`demo_unit.c` 相对路径 join 后往往不存在
  * （源文件在 `platform/app` 之类的子目录），于是 Problems / Build Log 都打不开。
  *
  * 本模块做两件事：
@@ -161,7 +161,7 @@ export function findIdentifierLine(text: string, identifier: string, mode: 'any'
   return text.slice(0, plain.index).split('\n').length;
 }
 
-/** 段名 → 候选标识符（`.text.func_bt_warning_discon+0x2e` → `func_bt_warning_discon`） */
+/** 段名 → 候选标识符（`.text.demo_fn+0x2e` → `demo_fn`） */
 function identifiersFromSection(section: string): string[] {
   const out: string[] = [];
   for (const part of section.split('.')) {
@@ -203,7 +203,7 @@ function resolveExistingFile(
     }
   }
 
-  // 工程文件表按 basename 匹配（链接期常见：只看得到 `func_bt.c` / `func_bt.o`）
+  // 工程文件表按 basename 匹配（链接期常见：只看得到 `demo_unit.c` / `demo_unit.o`）
   const base = path.basename(file).toLowerCase();
   let matches = index.byBase.get(base) ?? [];
   if (!matches.length && objectToken) {
@@ -226,7 +226,7 @@ function resolveExistingFile(
   if (!matches.length) return undefined;
   if (matches.length === 1) return matches[0];
 
-  // 同名多处：优先「绝对路径以原始相对路径结尾」的那个（如 platform/app/func_bt.c）
+  // 同名多处：优先「绝对路径以原始相对路径结尾」的那个（如 src/app/demo_unit.c）
   const wanted = normPathKey(file);
   const exact = matches.find((m) => normPathKey(m).endsWith(wanted));
   return exact ?? matches[0];

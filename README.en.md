@@ -6,7 +6,7 @@ Originium IDE is an extension that natively ports the Code::Blocks core features
 
 Open a `.cbp` / `.workspace` project directly in VS Code and get a build, debug, and project browsing experience aligned with Code::Blocks.
 
-> **Author**: Robinmaomao ｜ **Version**: 0.10.3
+> **Author**: Robinmaomao ｜ **Version**: 0.10.4
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE.md)
 
@@ -129,10 +129,10 @@ code --install-extension robinmaomao.originium-ide
 
 ### Option 2: install from GitHub Releases
 
-Download `originium-ide-0.10.3.vsix` from [Releases](https://github.com/robinmaomao/vscode-codeblocks-emu/releases):
+Download `originium-ide-0.10.4.vsix` from [Releases](https://github.com/robinmaomao/vscode-codeblocks-emu/releases):
 
 ```powershell
-code --install-extension originium-ide-0.10.3.vsix --force
+code --install-extension originium-ide-0.10.4.vsix --force
 ```
 
 ### Option 3: build from source
@@ -140,7 +140,7 @@ code --install-extension originium-ide-0.10.3.vsix --force
 ```powershell
 npm install
 npm run package
-code --install-extension originium-ide-0.10.3.vsix --force
+code --install-extension originium-ide-0.10.4.vsix --force
 ```
 
 > `npm run package` = `vsce package` (packaging runs the `vscode:prepublish` hook automatically = `tsc` compile (`dist/`, for local tests) + esbuild single-file bundle (`bundle/extension.js`, the release entry)); running `npx vsce package` / `npx vsce publish` directly also builds automatically and never packs a stale or missing `bundle/`; on Windows, prefer `npm.cmd` / `npx.cmd` (PSReadLine execution policy).
@@ -211,7 +211,8 @@ Project tree operations (multi-project drag ordering / per-file compile·link to
 | `codeblocks.build.scriptCommandTimeoutMs` | `0` | Timeout for a single pre/post-build script command (ms, 0 = no timeout, consistent with the unlimited wait in Code::Blocks; maximum 3600000): on timeout the entire process tree of the command is killed and the build is marked failed; useful for blocking scenarios such as network drive (SMB) reconnects or upload services (.NET default 100s timeout) inside scripts; while the script runs, a "still running" heartbeat line is printed every 5 s |
 | `codeblocks.clangd.enabled` | `true` | Whether to enable the clangd integration (generate `compile_commands.json` automatically and update the clangd user configuration); when off it falls back to lightweight completion and reminds you that "existing fragments from this extension will still be read by clangd" (you can open the configuration to clean them up) |
 | `codeblocks.clangd.buildLogDiagnostics` | `build` | Diagnostic source for the Build Log when clangd is detected: `build` = complete diagnostics from the build engine (default); `clangd` = clangd diagnostics (opened files only) |
-| `codeblocks.clangd.forcedIncludes` | `["global.h"]` | Base header names force-included when clangd analyzes headers (default `global.h`: typedef/macro/sfr/clib context; do not use a full master header such as `include.h`, or recursive inclusion produces false positives) |
+| `codeblocks.clangd.forcedIncludes` | `["global.h"]` | Base header names force-included when clangd analyzes headers (default `global.h`: types/macros/registers/library wrappers base context; do not use an umbrella header that includes every header, or recursive inclusion produces false positives) |
+| `codeblocks.clangd.headerMacroContext` | `auto` | Automatically derive a header macro context from source preludes: preprocess the common leading header with the real compiler and inject only the macros used by header `#if`/`#ifdef` directives as `-D` flags (no generated context header). Go to Definition for these macros is routed back to the original defining header. `auto` = enabled; `off` = disabled, `forcedIncludes` only |
 | `codeblocks.clangd.suppressedWarnings` | `["-Wunused-function", "redefinition_different_typedef"]` | Diagnostics suppressed in clangd output (`-W` group names or diagnostic names): by default suppresses cross-boundary false positives from embedded SDKs — compile-time assertions in static functions (`-Wunused-function`) and typedef conflicts between SDK headers and toolchain system headers (`__int32_t`, etc.); remove an entry to show it again |
 | `codeblocks.clangd.suppressHeaderDiagnostics` | `true` | Suppress all diagnostics when a header (`.h`) is analyzed on its own (SDK headers are not self-contained and produce many false positives; `.c` diagnostics are unaffected) |
 | `codeblocks.clangd.unusedIncludes` | `none` | Writes `Diagnostics.UnusedIncludes`: `none` disables the hint (default) / `strict` enables it / `omit` does not write the key (leave it to the clangd default or your configuration) |

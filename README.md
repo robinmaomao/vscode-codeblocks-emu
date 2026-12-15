@@ -6,7 +6,7 @@ Originium IDE 是原生移植 Code::Blocks 核心功能到 VS Code 的扩展 —
 
 直接在 VS Code 中打开 `.cbp` / `.workspace` 工程，即可获得与 Code::Blocks 对齐的构建、调试与工程浏览体验。
 
-> **作者**：Robinmaomao ｜ **版本**：0.10.3
+> **作者**：Robinmaomao ｜ **版本**：0.10.4
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE.md)
 
@@ -132,10 +132,10 @@ code --install-extension robinmaomao.originium-ide
 
 ### 方式二：从 GitHub Releases 安装
 
-从 [Releases](https://github.com/robinmaomao/vscode-codeblocks-emu/releases) 下载 `originium-ide-0.10.3.vsix`：
+从 [Releases](https://github.com/robinmaomao/vscode-codeblocks-emu/releases) 下载 `originium-ide-0.10.4.vsix`：
 
 ```powershell
-code --install-extension originium-ide-0.10.3.vsix --force
+code --install-extension originium-ide-0.10.4.vsix --force
 ```
 
 ### 方式三：从源码构建
@@ -143,7 +143,7 @@ code --install-extension originium-ide-0.10.3.vsix --force
 ```powershell
 npm install
 npm run package
-code --install-extension originium-ide-0.10.3.vsix --force
+code --install-extension originium-ide-0.10.4.vsix --force
 ```
 
 > `npm run package` = `vsce package`（打包前会自动执行 `vscode:prepublish` 钩子 = `tsc` 编译（`dist/`，本地测试用）+ esbuild 单文件打包（`bundle/extension.js`，发布入口））；直接运行 `npx vsce package` / `npx vsce publish` 同样会自动构建，不会打进过期或缺失的 `bundle/`；Windows 下建议使用 `npm.cmd` / `npx.cmd`（PSReadLine 执行策略）。
@@ -214,7 +214,8 @@ code --extensionDevelopmentPath="." --disable-extensions --new-window
 | `codeblocks.build.scriptCommandTimeoutMs` | `0` | 单条 pre/post-build 脚本命令超时（毫秒，0 = 不超时，与 Code::Blocks 无限等待一致；上限 3600000）：超时强杀命令整棵进程树并记构建失败，适用于脚本内网络盘（SMB）重连、上传服务（.NET 默认 100s 超时）等阻塞场景；脚本运行期间每 5s 输出「仍在运行」心跳行 |
 | `codeblocks.clangd.enabled` | `true` | 是否启用 clangd 集成（自动生成 `compile_commands.json` 并更新 clangd 用户配置）；关闭时回退轻量补全，并提醒「既有扩展片段仍会被 clangd 读取」（可打开配置清理） |
 | `codeblocks.clangd.buildLogDiagnostics` | `build` | 检测到 clangd 时 Build Log 的诊断来源：`build` = 构建引擎完整诊断（默认）；`clangd` = clangd 诊断（仅打开过的文件） |
-| `codeblocks.clangd.forcedIncludes` | `["global.h"]` | clangd 分析头文件时强制预包含的基础头文件名（默认 `global.h`：typedef/macro/sfr/clib 上下文；勿用 `include.h` 这类全量主头文件，否则递归包含产生误报） |
+| `codeblocks.clangd.forcedIncludes` | `["global.h"]` | clangd 分析头文件时强制预包含的基础头文件名（默认 `global.h`：类型/宏/寄存器/库封装等基础上下文；勿用「包含所有头文件」的全量主头文件，否则递归包含产生误报） |
+| `codeblocks.clangd.headerMacroContext` | `auto` | 自动从源文件公共前置头推导头文件宏上下文：用真实编译器展开前置头，只把头文件 `#if`/`#ifdef` 实际使用的宏以 `-D` 参数注入 header fallback（不再生成上下文头文件），并把宏的 Go to Definition 导航回原始定义头文件。`auto` = 开启；`off` = 关闭，仅用 `forcedIncludes` |
 | `codeblocks.clangd.suppressedWarnings` | `["-Wunused-function", "redefinition_different_typedef"]` | 在 clangd 诊断中压制的诊断（`-W` 组名或诊断名）：默认压制嵌入式 SDK 跨界误报——静态函数编译期断言（`-Wunused-function`）与 SDK 头 vs 工具链系统头的 typedef 冲突（`__int32_t` 等）；移除对应项即恢复显示 |
 | `codeblocks.clangd.suppressHeaderDiagnostics` | `true` | 压制头文件（`.h`）单独分析时的全部诊断（SDK 头不自包含，误报多；`.c` 诊断不受影响） |
 | `codeblocks.clangd.unusedIncludes` | `none` | 写入 `Diagnostics.UnusedIncludes`：`none` 关闭提示（默认）/ `strict` 提示 / `omit` 不写该键（交 clangd 默认或你的配置） |

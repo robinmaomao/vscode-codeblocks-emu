@@ -1,8 +1,8 @@
 # 测试执行报告（0.10.3 · 滚动更新）
 
 > 生成时间：2026-12-14 ｜ 执行环境：Windows 11 x64 ｜ Node v24.22.3 ｜ w64devkit GCC 16.2 / GDB 18.1
-> 方案见 [测试方案](./strategy.md)；覆盖台账见 [测试覆盖矩阵](./coverage-matrix.md)；性能数据见 [性能基准](./performance-baseline.md)。
-> 本版发布说明见 [release/0.10.3.md](../release/0.10.3.md)；上一版报告见 [0.10.2 测试报告（归档）](./archive/test-report-0.10.2-archive.md)。
+> 方案见 [测试方案](../strategy.md)；覆盖台账见 [测试覆盖矩阵](../coverage-matrix.md)；性能数据见 [性能基准](../performance-baseline.md)。
+> 本版发布说明见 [release/0.10.3.md](../../release/0.10.3.md)；上一版报告见 [0.10.2 测试报告（归档）](./test-report-0.10.2-archive.md)。
 
 ## 1. 分层结果
 
@@ -47,7 +47,7 @@
 | 语言/语法 | 6 | 6 | 100% |
 | DAP 能力 | 30 | 30 | 100% |
 
-> 完整清单见 [测试覆盖矩阵](./coverage-matrix.md)（`npm run coverage:matrix` 生成）。
+> 完整清单见 [测试覆盖矩阵](../coverage-matrix.md)（`npm run coverage:matrix` 生成）。
 > 命令缺口 0 个，设置缺口 0 个。
 
 ## 3. 本版变更与回归范围
@@ -60,14 +60,14 @@
 | 行为变化 | canonical 保存按 CB 规则重排元素与 Unit、省略默认值；`preserve` 保持最小 diff；未知节点/注释继续保留；所有工程文件写入保留原编码/BOM，canonical 声明同步实际编码；头文件单独分析时自动获得源文件公共前置头的条件宏（设置 `codeblocks.clangd.headerMacroContext=off` 可关闭） |
 | 有意差异 | CB 丢弃未知节点/注释；不复刻 `def_file` 的 `imp_lib` 条件笔误；扩展保留原文件编码/BOM，CB 固定 UTF-8 |
 | 文档 | 更新架构 / 移植经验 / 决策（D-23、D-24、D-25）/ 进度 / 使用说明 / 设置参考 / 覆盖矩阵；新增 `docs/release/0.10.3.md` 与发布页 |
-| 0.10.2 基线 | 内置搜索排除项修复见 [0.10.2 测试报告（归档）](./archive/test-report-0.10.2-archive.md) |
+| 0.10.2 基线 | 内置搜索排除项修复见 [0.10.2 测试报告（归档）](./test-report-0.10.2-archive.md) |
 
 ## 4. 缺陷与处置
 
 | # | 来源 | 问题 | 处置 |
 |---|---|---|---|
 | D-23 | 代码审查 | `.cbp` / `.workspace` 写回顺序、默认值、转义与未知节点处理与 CB 不一致；正则定点改写会误命中 `<UnitsGlob>`、嵌套 `<Unit>` | 统一 TinyXML 编解码 + 结构扫描器；canonical 对齐 `ExportTargetAsProject`；Unit / 依赖定点改写；未知节点保留 |
-| D-24 | 用户报告（头文件灰显） | 源文件通过公共前置头（如 `include.h -> config.h`）获得宏，header fallback 只带 `global.h`，单独打开头文件时 `#if FUNC_X` 宏未定义 → inactive regions 变灰 | 自动识别公共前置头 → 工程编译器 `-E -dM` 展开 → 只生成头文件条件表达式使用的宏上下文（排除 guard/冲突/内建宏）→ `-include` 注入；不包含前置头，避免递归；新增 `codeblocks.clangd.headerMacroContext`（auto/off） |
+| D-24 | 用户报告（头文件灰显） | 源文件通过公共前置头（如 `demo_main.h -> demo_config.h`）获得宏，header fallback 只带基础头，单独打开头文件时 `#if FEATURE_X` 宏未定义 → inactive regions 变灰 | 自动识别公共前置头 → 工程编译器 `-E -dM` 展开 → 只生成头文件条件表达式使用的宏上下文（排除 guard/冲突/内建宏）→ `-include` 注入；不包含前置头，避免递归；新增 `codeblocks.clangd.headerMacroContext`（auto/off） |
 | D-25 | 代码审查 | UI canonical 保存固定 UTF-8、XML 声明固定 `UTF-8`、UTF-8 BOM 回写丢失，与 API/CLI 的编码保持不一致 | 新增 `model/projectTextFile.ts`；所有 `.cbp`/`.workspace` 写入沿用原 UTF-8/GBK + BOM；canonical 声明同步实际编码；新文件 UTF-8 无 BOM |
 
 ## 5. 结论

@@ -52,9 +52,16 @@ export interface ClangdRestartCoalescerOptions {
   clearTimer?: (handle: unknown) => void;
 }
 
+export interface ClangdRestartRequestOptions {
+  /** 本次请求的合并窗口（覆盖构造参数） */
+  debounceMs?: number;
+  /** 本次请求距上次执行的最小间隔（覆盖构造参数） */
+  minIntervalMs?: number;
+}
+
 export interface ClangdRestartCoalescer {
   /** 请求重启；窗口内的重复请求合并为一次执行，执行期间的请求排到本次结束后补跑一次 */
-  request(): void;
+  request(options?: ClangdRestartRequestOptions): void;
   /** 取消待执行请求（手动立即重启或扩展停用时调用） */
   cancel(): void;
   /** 是否有等待执行的请求 */
@@ -81,6 +88,9 @@ export function createClangdRestartCoalescer(
   let running = false;
   /** run 期间到达的请求：结束后补跑一次，而不是并发排期 */
   let trailing = false;
+  /** 本次请求覆盖的合并窗口 / 最小间隔（宏修改后的立即重启用） */
+  let requestedDebounce: number | undefined;
+  let requestedMinInterval: number | undefined;
 
   const clearPendingTimer = (): void => {
     if (handle !== undefined) {
@@ -92,9 +102,11 @@ export function createClangdRestartCoalescer(
   const arm = (): void => {
     if (running) return; // 进行中不排期；结束后由 settleRun 补跑
     clearPendingTimer();
+    const debounce = Math.max(0, requestedDebounce ?? debounceMs);
+    const minInterval = Math.max(0, requestedMinInterval ?? minIntervalMs);
     // 首次请求只等合并窗口；之后还要满足「距上次执行至少 minInterval」
     const sinceLast = runs === 0 ? Number.POSITIVE_INFINITY : now() - lastRunAt;
-    const delay = Math.max(debounceMs, minIntervalMs - sinceLast);
+    const delay = Math.max(debounce, minInterval - sinceLast);
     handle = setTimer(fire, Math.max(0, delay));
   };
 
@@ -118,6 +130,8 @@ export function createClangdRestartCoalescer(
     running = true;
     runs++;
     lastRunAt = now();
+    requestedDebounce = undefined;
+    requestedMinInterval = undefined;
     try {
       const result = run();
       if (result && typeof (result as Promise<unknown>).then === 'function') {
@@ -132,7 +146,9 @@ export function createClangdRestartCoalescer(
   };
 
   return {
-    request(): void {
+    request(options?: ClangdRestartRequestOptions): void {
+      if (options?.debounceMs !== undefined) requestedDebounce = Math.max(0, options.debounceMs);
+      if (options?.minIntervalMs !== undefined) requestedMinInterval = Math.max(0, options.minIntervalMs);
       pending = true;
       if (running) {
         // 单飞：不并发排期，登记为尾随请求
@@ -145,6 +161,8 @@ export function createClangdRestartCoalescer(
     cancel(): void {
       pending = false;
       trailing = false;
+      requestedDebounce = undefined;
+      requestedMinInterval = undefined;
       clearPendingTimer();
     },
     get pending(): boolean {

@@ -112,7 +112,7 @@
 
 ### 6.3 8.3 短路径修复（0.8.139）
 
-- **CI 取证**：run `41836259345` 的 `test-compiler-wrapper.js` 资源断言失败，命令为 `windres ... -i "D:\"C:\Users\RUNNER~1\...\res.rc\""`。
+- **CI 取证**：run `41836259345` 的 `test-compiler-wrapper.js` 资源断言失败，命令为 `windres ... -i "D:\"D:\work\demo-workspace\...\res.rc\""`。
 - **根因**：`shortPathWin` 的 `spawnSync('cmd', ['/d','/s','/c', 'for %I ...'])` 被 Node 再次加引号，`cmd /s` 输出「当前盘符 + `\"原路径\"`」；本地测试因畸形串仍含长路径而偶然通过，CI 的 `RUNNER~1` 缩写使其失败。
 - **修复**：`windowsVerbatimArguments: true` + `cmd /u`；UTF-16LE 解码 + `existsSync` 校验，失败回退 `decodeText` 与原路径；`tests/test-compiler-wrapper.js` 资源断言改为「存在的绝对路径 + basename=res.rc」；`tests/test-drive-case.js` 新增 4 条 `shortPathWin` 回归。
 - **实测**：真实 `windres` 以 `CB-RC-~1\中文资~1\res.rc` 成功生成 `.res`（228 B）；全量套件 188/0/1。

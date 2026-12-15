@@ -1,8 +1,9 @@
 // clangd 头文件宏上下文回归：
 //  - 公共前置头识别（任意文件名，不依赖 config.h/include.h）
 //  - 条件宏过滤、依赖补齐、include guard 排除
-//  - 生成头只含 #define，不包含 #include（避免递归包含）
-//  - 真实 gcc 预处理验证：宏关闭的 #if 区域与源文件上下文一致
+//  - 宏定义转 -D（空宏/函数宏/带空格表达式），不再生成上下文头
+//  - -dD 解析宏的原始定义文件/行号，供 DefinitionProvider 导航
+//  - 真实 gcc 预处理验证：-D 注入后 #if 区域与源文件上下文一致
 //  - 编译命令 -D/-include 继承与冲突跳过
 const fs = require('fs');
 const os = require('os');
@@ -73,21 +74,54 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-header-ctx-'));
   check('宏过滤：冲突宏跳过', !conflictLines.some((l) => l.includes('FEATURE_A')), conflictLines);
 }
 
-// ---------- 3) 纯函数：上下文头格式 ----------
+// ---------- 3) 纯函数：宏定义转 -D ----------
 {
-  const text = mod.buildContextHeader(['#define A 1', '#define B (A + 1)'], 'abc123');
-  check('上下文头：含宏定义', text.includes('#define A 1') && text.includes('#define B (A + 1)'), null);
-  check('上下文头：不含 #include', !/^\s*#\s*include/m.test(text), text.match(/^\s*#\s*include.*$/m));
-  check('上下文头：guard 成对', /#ifndef CB_HEADER_MACRO_CONTEXT_ABC123/.test(text) && /#endif \/\/ CB_HEADER_MACRO_CONTEXT_ABC123/.test(text), null);
+  const flags = mod.buildMacroDefineFlags([
+    '#define A 1',
+    '#define EMPTY',
+    '#define EXPR (A + 1)',
+    '#define FN(x) ((x) + 1)',
+    'not a define',
+  ]);
+  check('宏转 -D：普通值', flags.includes('-DA=1'), flags);
+  check('宏转 -D：空宏写成 =', flags.includes('-DEMPTY=') && !flags.includes('-DEMPTY'), flags);
+  check('宏转 -D：表达式保留空格', flags.includes('-DEXPR=(A + 1)'), flags);
+  check('宏转 -D：函数宏保留参数表', flags.includes('-DFN(x)=((x) + 1)'), flags);
+  check('宏转 -D：非法行跳过', flags.length === 4, flags);
+  const bad = mod.buildMacroDefineFlags(['#define MULTI a\nb']);
+  check('宏转 -D：跨行替换体跳过', bad.length === 0, bad);
 }
 
-// ---------- 4) 纯函数：编译命令改造 ----------
+// ---------- 4) 纯函数：-dD 定义位置解析 ----------
+{
+  const dump = [
+    '# 0 "<built-in>"',
+    '# 1 "C:\\\\proj\\\\config.h" 1',
+    '#define FEATURE 1',
+    '#define FN(x) ((x) + 1)',
+    '# 2 "C:\\\\proj\\\\other.h" 1',
+    '#define FEATURE 2',
+    '# 3 "C:\\\\proj\\\\config.h" 2',
+    '#undef FEATURE',
+    '#define FEATURE 3',
+  ].join('\n');
+  const all = mod.parseMacroDefinitionDump(dump);
+  const keep = mod.parseMacroDefinitionDump(dump, new Set(['FEATURE']));
+  const feature = all.get('FEATURE');
+  check('定义位置：解析行标记与文件', feature && feature.file.endsWith('config.h') && feature.line === 4, feature);
+  check('定义位置：最后生效定义', feature && feature.line === 4, feature);
+  check('定义位置：keep 过滤', keep.size === 1 && keep.has('FEATURE'), [...keep.keys()]);
+}
+
+// ---------- 5) 纯函数：编译命令改造 ----------
 {
   const entry = { directory: tmp, file: path.join(tmp, 'main.c'), command: 'gcc -I "inc dir" -DDEBUG=1 -include force.h -c "main.c" -o obj.o' };
   const cmd = mod.buildMacroDumpCommand(entry, 'gcc', 'c', 'ctx.h');
   check('编译命令：去掉 -c/-o/源文件', cmd && !cmd.args.includes('-c') && !cmd.args.includes('obj.o') && !cmd.args.includes('main.c'), cmd && cmd.args);
   check('编译命令：保留 -I/-D/-include', cmd && cmd.args.includes('-I') && cmd.args.includes('-DDEBUG=1') && cmd.args.includes('force.h'), cmd && cmd.args);
   check('编译命令：追加 -E -dM -include ctx.h -', cmd && cmd.args.slice(-7).join(' ') === '-include ctx.h -E -dM -x c -', cmd && cmd.args.slice(-7));
+  const cmdD = mod.buildMacroDumpCommand(entry, 'gcc', 'c', 'ctx.h', 'dD');
+  check('编译命令：dD 模式追加 -E -dD -include ctx.h -', cmdD && cmdD.args.slice(-7).join(' ') === '-include ctx.h -E -dD -x c -', cmdD && cmdD.args.slice(-7));
   check('编译命令：响应文件拒绝', mod.buildMacroDumpCommand({ ...entry, command: 'gcc @args.rsp' }, 'gcc', 'c') === undefined, null);
 }
 
@@ -101,29 +135,29 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-header-ctx-'));
   check('预处理参数：冲突 -D 跳过', !res.flags.includes('-DDEBUG=1') && !res.flags.includes('-DDEBUG=0') && res.conflicts.includes('DEBUG'), { flags: res.flags, conflicts: res.conflicts });
 }
 
-// ---------- 6) 多工程上下文分组 ----------
+// ---------- 6) 多工程 -D 分组 ----------
 {
   const base = path.join(tmp, 'variants');
   const a = { basePath: path.join(base, 'a'), commonTopLevelPath: path.join(base, 'a') };
   const b = { basePath: path.join(base, 'b'), commonTopLevelPath: path.join(base, 'b') };
   const c = { basePath: path.join(base, 'a', 'nested'), commonTopLevelPath: path.join(base, 'a', 'nested') };
-  const ctxA = { path: path.join(tmp, 'ctx-a.h'), macroCount: 1, changed: false, preludes: [] };
-  const ctxB = { path: path.join(tmp, 'ctx-b.h'), macroCount: 1, changed: false, preludes: [] };
+  const ctxA = { defines: ['-DA=1'], macroCount: 1, definitions: [], preludes: [] };
+  const ctxB = { defines: ['-DB=1'], macroCount: 1, definitions: [], preludes: [] };
   const same = mod.buildHeaderContextVariants([
-    { project: a, context: ctxA, flags: ['-include', ctxA.path] },
-    { project: b, context: ctxA, flags: ['-include', ctxA.path] },
+    { project: a, context: ctxA, flags: ['-DA=1'] },
+    { project: b, context: ctxA, flags: ['-DA=1'] },
   ]);
-  check('多工程：相同上下文合并为一个片段', same.variants.length === 1 && !same.warning, same);
+  check('多工程：相同 -D flags 合并为一个片段', same.variants.length === 1 && !same.warning, same);
   const distinct = mod.buildHeaderContextVariants([
-    { project: a, context: ctxA, flags: ['-include', ctxA.path] },
-    { project: b, context: ctxB, flags: ['-include', ctxB.path] },
+    { project: a, context: ctxA, flags: ['-DA=1'] },
+    { project: b, context: ctxB, flags: ['-DB=1'] },
   ]);
   check('多工程：不同且不重叠的根生成多个片段', distinct.variants.length === 2 && !distinct.warning, distinct);
   const overlap = mod.buildHeaderContextVariants([
-    { project: a, context: ctxA, flags: ['-include', ctxA.path] },
-    { project: c, context: ctxB, flags: ['-include', ctxB.path] },
+    { project: a, context: ctxA, flags: ['-DA=1'] },
+    { project: c, context: ctxB, flags: ['-DB=1'] },
   ]);
-  check('多工程：重叠根且上下文不同 → 安全跳过', overlap.variants.length === 0 && !!overlap.warning, overlap);
+  check('多工程：重叠根且 -D flags 不同 → 安全跳过', overlap.variants.length === 0 && !!overlap.warning, overlap);
 }
 
 // ---------- 7) 真实 gcc：从公共前置头生成上下文并验证 #if ----------
@@ -193,23 +227,59 @@ if (!gcc) {
     cacheDir: cache,
     compilerC: gcc,
   });
-  check('真实 gcc：生成上下文头', !!result.path && fs.existsSync(result.path), result);
-  const ctx = result.path ? fs.readFileSync(result.path, 'utf-8') : '';
-  check('真实 gcc：包含 FEATURE_ON', ctx.includes('#define FEATURE_ON 1'), ctx.slice(0, 300));
-  check('真实 gcc：包含 FEATURE_OFF=0', ctx.includes('#define FEATURE_OFF 0'), ctx.slice(0, 300));
-  check('真实 gcc：包含宏值依赖', ctx.includes('#define FEATURE_EXPR (FEATURE_ON + 1)'), ctx.slice(0, 300));
-  check('真实 gcc：不注入 include guard', !ctx.includes('#define MODULE_H') && !ctx.includes('#define FEATURE_CONFIG_H'), ctx.slice(0, 300));
-  check('真实 gcc：上下文头不含 #include', !/^\s*#\s*include/m.test(ctx), ctx.match(/^\s*#\s*include.*$/m));
+  check('真实 gcc：生成 -D flags', result.defines.length === 3, result.defines);
+  check('真实 gcc：包含 FEATURE_ON', result.defines.includes('-DFEATURE_ON=1'), result.defines);
+  check('真实 gcc：包含 FEATURE_OFF=0', result.defines.includes('-DFEATURE_OFF=0'), result.defines);
+  check('真实 gcc：包含宏值依赖', result.defines.includes('-DFEATURE_EXPR=(FEATURE_ON + 1)'), result.defines);
+  check('真实 gcc：不注入 include guard', !result.defines.some((d) => d.includes('MODULE_H') || d.includes('FEATURE_CONFIG_H')), result.defines);
+  check('真实 gcc：不再生成上下文头文件', !fs.existsSync(path.join(cache, 'header-context')), fs.existsSync(cache) ? fs.readdirSync(cache).filter((n) => n.includes('context')) : []);
+  check('真实 gcc：提取原头文件定义位置', result.definitions.length === 3 && result.definitions.every((d) => d.file.endsWith('feature_config.h')), result.definitions);
+  const featureOn = result.definitions.find((d) => d.name === 'FEATURE_ON');
+  const featureExpr = result.definitions.find((d) => d.name === 'FEATURE_EXPR');
+  check('真实 gcc：FEATURE_ON 行号正确', featureOn && featureOn.line === 3, featureOn);
+  check('真实 gcc：FEATURE_EXPR 行号正确', featureExpr && featureExpr.line === 5, featureExpr);
+  const statsAfterFirst = mod.macroContextCacheStats();
+  check('真实 gcc：-dD 只在定义缺失时执行', statsAfterFirst.definitionDumps === 0, statsAfterFirst);
+  check('真实 gcc：-dM 按工程缓存', statsAfterFirst.macroDumps >= 1, statsAfterFirst);
 
-  // 用真实 gcc 预处理 module.h：注入上下文后应选择 enabled_branch / not_off_branch
-  const pre = spawnSync(gcc, ['-E', '-P', '-x', 'c', '-include', result.path, path.join(proj, 'module.h')], { encoding: 'utf-8' });
-  check('真实 gcc：条件分支按真实宏值激活', pre.status === 0 && /\benabled_branch\b/.test(pre.stdout) && !/\bdisabled_branch\b/.test(pre.stdout), pre.stdout ? pre.stdout.slice(0, 300) : pre.stderr);
+  // 用真实 gcc 预处理 module.h：-D 注入后应选择 enabled_branch / not_off_branch
+  const pre = spawnSync(gcc, ['-E', '-P', '-x', 'c', ...result.defines, path.join(proj, 'module.h')], { encoding: 'utf-8' });
+  check('真实 gcc：-D 条件分支按真实宏值激活', pre.status === 0 && /\benabled_branch\b/.test(pre.stdout) && !/\bdisabled_branch\b/.test(pre.stdout), pre.stdout ? pre.stdout.slice(0, 300) : pre.stderr);
   check('真实 gcc：0 值宏走 else 分支', pre.status === 0 && /\bnot_off_branch\b/.test(pre.stdout) && !/\boff_branch\b/.test(pre.stdout), pre.stdout ? pre.stdout.slice(0, 300) : pre.stderr);
 
   const result2 = mod.createProjectHeaderMacroContext({
     project, rawEntries: [entry], includeDirs: [proj, inc], cacheDir: cache, compilerC: gcc,
   });
-  check('缓存：相同内容不重写', result2.path === result.path && result2.changed === false, result2);
+  check('重复生成：-D flags 稳定', result2.defines.join('\n') === result.defines.join('\n'), result2);
+  const statsAfterSecond = mod.macroContextCacheStats();
+  check('重复生成：不再调用编译器', statsAfterSecond.macroDumps === statsAfterFirst.macroDumps
+    && statsAfterSecond.definitionDumps === statsAfterFirst.definitionDumps, statsAfterSecond);
+
+  // 修改宏定义文件（config.h，位于前置头 include 链中间）后：-D 必须立即反映新值
+  fs.writeFileSync(path.join(proj, 'feature_config.h'), [
+    '#ifndef FEATURE_CONFIG_H',
+    '#define FEATURE_CONFIG_H',
+    '#define FEATURE_ON 0',
+    '#define FEATURE_OFF 0',
+    '#define FEATURE_EXPR (FEATURE_ON + 1)',
+    '#endif',
+  ].join('\n') + '\n');
+  const result3 = mod.createProjectHeaderMacroContext({
+    project, rawEntries: [entry], includeDirs: [proj, inc], cacheDir: cache, compilerC: gcc,
+  });
+  check('修改宏定义：-D 立即更新', result3.defines.includes('-DFEATURE_ON=0')
+    && !result3.defines.includes('-DFEATURE_ON=1'), result3.defines);
+  const statsAfterEdit = mod.macroContextCacheStats();
+  check('修改宏定义：重新执行编译器', statsAfterEdit.macroDumps > statsAfterSecond.macroDumps, statsAfterEdit);
+
+  // 重置缓存后重新计算：结果必须与缓存命中时一致
+  mod.resetHeaderMacroContextCaches();
+  const result4 = mod.createProjectHeaderMacroContext({
+    project, rawEntries: [entry], includeDirs: [proj, inc], cacheDir: cache, compilerC: gcc,
+  });
+  check('缓存重置：结果一致', result4.defines.join('\n') === result3.defines.join('\n')
+    && result4.definitions.length === result3.definitions.length, result4.defines);
+  check('缓存重置：统计归零后重新累计', mod.macroContextCacheStats().macroDumps >= 1, mod.macroContextCacheStats());
 }
 
 // ---------- 7) 无公共前置头：安全跳过 ----------
@@ -222,7 +292,118 @@ if (!gcc) {
   const project = { basePath: proj, commonTopLevelPath: proj, files: [{ absolutePath: path.join(proj, 'x.h'), relativeFilename: 'x.h' }] };
   const entries = ['a.c', 'b.c'].map((n) => ({ directory: proj, file: path.join(proj, n), command: `gcc -c ${n} -o ${n}.o` }));
   const result = mod.createProjectHeaderMacroContext({ project, rawEntries: entries, includeDirs: [proj], cacheDir: path.join(tmp, 'cache2'), compilerC: gcc });
-  check('无公共前置头：跳过且不生成上下文', !result.path && result.reason === 'no-common-prelude', result);
+  check('无公共前置头：跳过且不生成 -D', result.defines.length === 0 && result.reason === 'no-common-prelude', result);
+}
+
+// ---------- 8) 泛用性：任意扩展名定义文件 / 外部定义文件失效 / 源文件 include 变化 / -D 预算 ----------
+if (gcc) {
+  // 8a) 宏定义在非头文件扩展名的 .def 里（-dD 才能定位）
+  {
+    const proj = path.join(tmp, 'p4');
+    const inc = path.join(proj, 'inc');
+    fs.mkdirSync(inc, { recursive: true });
+    fs.writeFileSync(path.join(inc, 'prelude.h'), '#include "board.def"\nint nothing;\n');
+    fs.writeFileSync(path.join(proj, 'board.def'), '#define DEF_FEATURE 1\n');
+    fs.writeFileSync(path.join(proj, 'module.h'), '#if DEF_FEATURE\nint def_on;\n#else\nint def_off;\n#endif\n');
+    fs.writeFileSync(path.join(proj, 'main.c'), '#include "prelude.h"\nint main(void){return 0;}\n');
+    const project = {
+      basePath: proj, commonTopLevelPath: proj,
+      files: [{ absolutePath: path.join(proj, 'module.h'), relativeFilename: 'module.h' }],
+    };
+    const entry = { directory: proj, file: path.join(proj, 'main.c'), command: `"${gcc}" -I "${inc}" -I "${proj}" -c main.c -o main.o` };
+    const result = mod.createProjectHeaderMacroContext({
+      project, rawEntries: [entry], includeDirs: [inc, proj], cacheDir: path.join(tmp, 'cache4'), compilerC: gcc,
+    });
+    check('任意扩展名：.def 里的宏进入 -D', result.defines.includes('-DDEF_FEATURE=1'), result.defines);
+    check('任意扩展名：定义位置指向 .def 文件', result.definitions.some((d) => d.file.endsWith('board.def') && d.name === 'DEF_FEATURE'), result.definitions);
+  }
+
+  // 8b) extraWatchFiles：工程外定义文件变化让 -dM 缓存失效
+  {
+    const proj = path.join(tmp, 'p5');
+    const inc = path.join(proj, 'inc');
+    fs.mkdirSync(inc, { recursive: true });
+    const external = path.join(tmp, 'external_board.h');
+    fs.writeFileSync(external, '#define EXT_FEATURE 1\n');
+    fs.writeFileSync(path.join(inc, 'prelude.h'), '#include "external_board.h"\n');
+    fs.writeFileSync(path.join(proj, 'module.h'), '#if EXT_FEATURE\nint ext_on;\n#endif\n');
+    fs.writeFileSync(path.join(proj, 'main.c'), '#include "prelude.h"\nint main(void){return 0;}\n');
+    const project = { basePath: proj, commonTopLevelPath: proj, files: [{ absolutePath: path.join(proj, 'module.h'), relativeFilename: 'module.h' }] };
+    const entry = { directory: proj, file: path.join(proj, 'main.c'), command: `"${gcc}" -I "${inc}" -I "${proj}" -I "${tmp}" -c main.c -o main.o` };
+    const make = () => mod.createProjectHeaderMacroContext({
+      project, rawEntries: [entry], includeDirs: [inc, proj, tmp], cacheDir: path.join(tmp, 'cache5'), compilerC: gcc, extraWatchFiles: [external],
+    });
+    const first = make();
+    check('外部定义文件：先得到 -D', first.defines.includes('-DEXT_FEATURE=1'), first.defines);
+    const before = mod.macroContextCacheStats().macroDumps;
+    fs.writeFileSync(external, '#define EXT_FEATURE 0\n#define EXT_PADDING 1\n');
+    const second = make();
+    check('外部定义文件：extraWatchFiles 使 -dM 失效', mod.macroContextCacheStats().macroDumps > before, mod.macroContextCacheStats());
+    check('外部定义文件：新值生效', second.defines.includes('-DEXT_FEATURE=0'), second.defines);
+  }
+
+  // 8c) 源文件新增 #include → 前置头重新识别（不依赖工程级命令指纹）
+  {
+    const proj = path.join(tmp, 'p6');
+    const inc = path.join(proj, 'inc');
+    fs.mkdirSync(inc, { recursive: true });
+    fs.writeFileSync(path.join(inc, 'first.h'), 'int first_h;\n');
+    fs.writeFileSync(path.join(inc, 'second.h'), '#include "second_cfg.h"\n');
+    fs.writeFileSync(path.join(proj, 'second_cfg.h'), '#define SECOND_FEATURE 1\n');
+    fs.writeFileSync(path.join(proj, 'module.h'), '#if SECOND_FEATURE\nint second_on;\n#endif\n');
+    fs.writeFileSync(path.join(proj, 'main.c'), '#include "first.h"\nint main(void){return 0;}\n');
+    const project = { basePath: proj, commonTopLevelPath: proj, files: [{ absolutePath: path.join(proj, 'module.h'), relativeFilename: 'module.h' }] };
+    const entry = { directory: proj, file: path.join(proj, 'main.c'), command: `"${gcc}" -I "${inc}" -I "${proj}" -c main.c -o main.o` };
+    const make = () => mod.createProjectHeaderMacroContext({
+      project, rawEntries: [entry], includeDirs: [inc, proj], cacheDir: path.join(tmp, 'cache6'), compilerC: gcc,
+    });
+    const before = make();
+    check('源文件 include：初始未注入新宏', !before.defines.includes('-DSECOND_FEATURE=1'), before.defines);
+    fs.writeFileSync(path.join(proj, 'main.c'), '#include "first.h"\n#include "second.h"\nint main(void){return 0;}\n');
+    const after = make();
+    check('源文件 include：新增 include 后重新识别前置头', after.defines.includes('-DSECOND_FEATURE=1'), after.defines);
+    check('源文件 include：前置头含 second.h', after.preludes.some((p) => p.endsWith('second.h')), after.preludes);
+  }
+
+  // 8d) -D 预算超限：按使用次数保留常用宏，而不是整体放弃
+  {
+    const proj = path.join(tmp, 'p7');
+    const inc = path.join(proj, 'inc');
+    fs.mkdirSync(inc, { recursive: true });
+    const cfg = ['#ifndef BUDGET_H', '#define BUDGET_H'];
+    const h1 = ['#ifndef M1_H', '#define M1_H', '#if COMMON_FEATURE', 'int c1;', '#endif'];
+    const h2 = ['#ifndef M2_H', '#define M2_H', '#if COMMON_FEATURE', 'int c2;', '#endif'];
+    for (let i = 0; i < 900; i++) {
+      const name = `FEATURE_LONG_NAME_${String(i).padStart(4, '0')}`;
+      cfg.push(`#define ${name} 1`);
+      h1.push(`#if ${name}`, `int a${i};`, '#endif');
+    }
+    cfg.push('#define COMMON_FEATURE 1', '#endif');
+    h1.push('#endif');
+    h2.push('#endif');
+    fs.writeFileSync(path.join(proj, 'budget_cfg.h'), cfg.join('\n') + '\n');
+    fs.writeFileSync(path.join(inc, 'prelude.h'), '#include "budget_cfg.h"\n');
+    fs.writeFileSync(path.join(proj, 'm1.h'), h1.join('\n') + '\n');
+    fs.writeFileSync(path.join(proj, 'm2.h'), h2.join('\n') + '\n');
+    fs.writeFileSync(path.join(proj, 'main.c'), '#include "prelude.h"\nint main(void){return 0;}\n');
+    const project = {
+      basePath: proj, commonTopLevelPath: proj,
+      files: [
+        { absolutePath: path.join(proj, 'budget_cfg.h'), relativeFilename: 'budget_cfg.h' },
+        { absolutePath: path.join(proj, 'm1.h'), relativeFilename: 'm1.h' },
+        { absolutePath: path.join(proj, 'm2.h'), relativeFilename: 'm2.h' },
+      ],
+    };
+    const entry = { directory: proj, file: path.join(proj, 'main.c'), command: `"${gcc}" -I "${inc}" -I "${proj}" -c main.c -o main.o` };
+    const result = mod.createProjectHeaderMacroContext({
+      project, rawEntries: [entry], includeDirs: [inc, proj], cacheDir: path.join(tmp, 'cache7'), compilerC: gcc,
+    });
+    const total = result.defines.reduce((n, d) => n + d.length + 1, 0);
+    check('-D 预算：仍生成部分宏', result.defines.length > 0 && result.defines.length < 900, result.defines.length);
+    check('-D 预算：总长度不超过上限', total <= 24000, total);
+    check('-D 预算：保留被多个头使用的宏', result.defines.includes('-DCOMMON_FEATURE=1'), result.defines.slice(0, 5));
+    check('-D 预算：记录丢弃数量', result.budgetDropped > 0, result.budgetDropped);
+  }
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

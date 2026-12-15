@@ -1,7 +1,7 @@
 # 遗留问题决策清单
 
 > 汇总历次核查报告的待确认项与处置结论；已实施项保留编号便于追溯。
-> 整理：2026-09-30（基线 0.8.119-dev）｜ 最近复核：2026-12-14（0.10.3，工程文件写入规范化后）。
+> 整理：2026-09-30（基线 0.8.119-dev）｜ 最近复核：2026-12-15（0.10.4，宏上下文改为 -D + 宏导航后）。
 > 状态约定：`☐ 待确认` ｜ `◐ 已确认待实施` ｜ `✔ 已实施` ｜ `✖ 不实施` ｜ `▣ 记录`（维持现状，无需动作）。
 > 功能级待办（A–E 组）见 [未实现功能待办](./backlog.md)；逐版本明细见 [release/](../release/)。
 
@@ -81,8 +81,11 @@
 | D-21 | 外部改写工作区文件后，已打开文件的 clangd 诊断不刷新 | 工作区 C/C++ watcher → 一次 `textDocument/didSave`（不重启、不重建索引）；`.clangd` / 用户 `config.yaml` 变化合并重启（`restartOnConfigChange`）；焦点 10s 兜底；构建中只登记；失败路径不抛未处理拒绝 | ✔ 0.10.1 |
 | D-22 | 内置搜索搜不到产物目录里的文件（如 `Output/bin/map.txt`、生成头文件）：自动排除把 glob 成对写进用户级 `search.exclude`，污染所有工作区 | 产物排除**只写 `files.watcherExclude`**（搜索排除对监视器与 `workspace.findFiles` 均无效，rg 风暴防护不受影响）；旧版写入的 `search.exclude` 条目靠「与 watcher 同作用域成对 + 形状匹配」一次性清理（可撤销、`globalState` 门控、只删不加）；新增 `codeblocks.checkSearchExclusions` 诊断命令 | ✔ 0.10.2 |
 | D-23 | `.cbp` / `.workspace` 写回的元素顺序、默认值、转义与未知节点处理与 CB 不一致；正则定点改写会误命中 `<UnitsGlob>`、嵌套 `<Unit>` | 统一 `model/xml.ts`（TinyXML 转义/引号）+ `model/xmlText.ts`（引号/注释/CDATA 感知扫描器）；canonical 严格对齐 `ProjectLoader::ExportTargetAsProject`；Unit / 依赖改为扫描器定点改写；未知节点/注释保留（有意差异） | ✔ 0.10.3 |
-| D-24 | 头文件单独分析时 `#if FUNC_X` 灰显：源文件通过公共前置头（如 `include.h -> config.h`）注入宏，header fallback 只带 `global.h`，缺少配置宏 | 从真实编译单元识别公共前置头，用工程编译器 `-E -dM` 展开，只生成头文件条件表达式实际使用的宏（排除 include guard / 冲突 / 内建宏）到缓存上下文头；以 `-include` 注入，不包含前置头，避免递归；新增 `codeblocks.clangd.headerMacroContext`（auto/off） | ✔ 当前开发版 |
+| D-24 | 头文件单独分析时 `#if FEATURE_X` 灰显：源文件通过公共前置头（如 `demo_main.h -> demo_config.h`）注入宏，header fallback 只带 `global.h`，缺少配置宏 | 从真实编译单元识别公共前置头，用工程编译器 `-E -dM` 展开，只生成头文件条件表达式实际使用的宏（排除 include guard / 冲突 / 内建宏）到缓存上下文头；以 `-include` 注入，不包含前置头，避免递归；新增 `codeblocks.clangd.headerMacroContext`（auto/off） | ✔ 0.10.3（0.10.4 起改由 D-26 的 `-D` 方案取代） |
 | D-25 | UI canonical 保存固定写 UTF-8、XML 声明固定 `UTF-8`、UTF-8 BOM 回写丢失，与 API/CLI 的「保留原编码」不一致 | 新增 `model/projectTextFile.ts` 统一工程文本 I/O：识别 UTF-8/GBK + BOM；所有 `.cbp`/`.workspace` 写入沿用原元数据；canonical 声明同步实际编码；新文件默认 UTF-8 无 BOM | ✔ 当前开发版 |
+| D-26 | 宏上下文通过 `-include context-*.h` 注入，clangd 把宏定义位置归到缓存文件，Go to Definition 跳到扩展目录 | 改为 `-DNAME=value` 注入（空宏 `-DNAME=`）；`-E -dD` 提取原始定义位置，`clangdMacroNavigation` 索引 + `DefinitionProvider` 导航回原头文件；保存/外部 watcher 重算，flags 变化才重启 clangd，仅行号变化只更新索引；关闭设置时清理旧 context 文件与索引 | ✔ 当前开发版 |
+| D-27 | 修改宏定义头（如 `demo_config.h`）里的 `#define` 后要等 1.5s 合并 + 5s 最小间隔 + 整库重生成（数百 ms 编译命令收集）才生效，反馈明显偏慢 | 生成拆成「快照（收集编译命令 + 写 DB）」与「应用（宏上下文 + clangd 配置 + 重启）」；宏定义文件保存走快路径：120ms 去抖、复用快照、200ms 立即重启（minInterval 0）、客户端稳定 > 3s 时跳过 2s 稳定期；应用层单飞 + 尾随合并。宏分析加会话级缓存（前置头、逐文件条件宏、`-dD`、头文件 `#define` 位置），`-dM` 缓存键纳入工程头文件 + 已跟踪定义文件的 mtime/size（改宏定义头立即失效，改 `.c` 仍命中）；`-dD` 改为「先扫工程头文件，缺失才调用编译器」 | ✔ 当前开发版 |
+| D-28 | D-27 的触发面绑定「工程内 + C 头文件扩展名 + 已是已注入宏的定义文件」，`config.h` 之外的场景（`.def` 定义文件、工程外 SDK 头、新增宏的新头文件、改了 `#include` 的源文件）要么慢要么完全不触发 | 判定改为「是否影响宏环境」：已跟踪定义文件（任意扩展名）/ 工程 Unit / 工程根 / 工程 include 与系统 include 目录 / 快照编译单元任一命中即刷新；快应用与「是否定义文件」解耦（快照签名有效即快应用），去抖 120/250/500ms 分级；非 C 扩展名定义文件建 per-file watcher（上限 + 降级告警）；前置头识别改逐源 `mtime+size` 缓存（源文件改 `#include` 立即生效）；`extraWatchFiles` 把工程外定义文件纳入 `-dM` 指纹；`-D` 超预算按使用次数保留并留痕 | ✔ 当前开发版 |
 | C-01 | 适配器未消费 launch 的 `stopOnEntry`（无首停） | 入口临时断点：`main` → `WinMain` → `wWinMain`，兜底程序入口地址（可重定位镜像跳过）；命中映射 `stopped(reason=entry)` | ✔ 0.8.129-dev |
 
 ## 2. 决策记录

@@ -13,6 +13,7 @@ import { spawnSync } from 'child_process';
 import { LruCache } from './lru';
 import { decodeText } from './encoding';
 import * as i18n from '../i18n';
+import { HEADER_PATH_MATCH_EXTENSIONS } from './clangdHeaderExtensions';
 
 const EXE = process.platform === 'win32' ? 'clangd.exe' : 'clangd';
 
@@ -304,6 +305,14 @@ function yamlSingleQuote(s: string): string {
   return `'${s.replace(/'/g, "''")}'`;
 }
 
+/**
+ * 宏参数必须保持为单个 YAML 字符串：宏替换体常含空格、`#`、`:`、`&` 等，
+ * 裸写会被 YAML 当成注释/键值分隔符。其它 flag 维持历史输出，避免无意义 diff。
+ */
+function yamlFlag(f: string): string {
+  return f.startsWith('-D') ? yamlSingleQuote(f) : f;
+}
+
 /** 每个作用域用带 hash 的独立标记，避免多个工作区同时写同一 config.yaml 时互相覆盖 */
 function scopeMarker(dir: string): { begin: string; end: string } {
   // 归一化（正斜杠 + 去尾斜杠 + 小写）保证同一作用域 hash 稳定
@@ -376,8 +385,8 @@ export interface ClangdScopeConfig {
   /** 头文件（无编译命令）的回退编译 flag：-I / -isystem / --target 等独立 argv 元素 */
   headerFlags?: string[];
   /**
-   * 额外的头文件宏上下文片段（按工程根隔离）。每个片段只追加 `-include <context>`，
-   * 依赖 clangd 对多个匹配片段的 CompileFlags.Add 合并语义；上下文头只含 #define，不含 #include。
+   * 额外的头文件宏上下文片段（按工程根隔离）。每个片段追加从公共前置头推导出的 `-D` 宏，
+   * 依赖 clangd 对多个匹配片段的 CompileFlags.Add 合并语义；不再引用生成的上下文头文件。
    */
   headerContexts?: { pathMatch: string; flags: string[] }[];
   /** 需要压制的诊断（-W 组名或 clangd 诊断名，如 -Wunused-function / redefinition_different_typedef，写入主片段 Diagnostics.Suppress） */
@@ -501,18 +510,19 @@ function buildScopeFragment(s: ClangdScopeConfig, marker: { begin: string; end: 
   if (headerFlags.length) {
     lines.push('---');
     lines.push('If:');
-    lines.push(`  PathMatch: ${yamlSingleQuote(`${dirRe}/.*\\.(h|hpp|hh|hxx|inl)$`)}`);
+    lines.push(`  PathMatch: ${yamlSingleQuote(`${dirRe}/.*\\.(${HEADER_PATH_MATCH_EXTENSIONS})$`)}`);
     lines.push('CompileFlags:');
     lines.push('  Add:');
     for (const f of headerFlags) {
-      lines.push(`    - ${f}`);
+      lines.push(`    - ${yamlFlag(f)}`);
     }
     if (s.suppressHeaderDiagnostics) {
       lines.push('Diagnostics:');
       lines.push("  Suppress: '*'");
     }
   }
-  // 每工程宏上下文：只叠加 -include <generated context>，不包含前置头（避免递归包含）。
+  // 每工程宏上下文：只叠加从公共前置头推导出的 -D 宏，不生成/包含上下文头，
+  // 这样 clangd 不会把宏定义位置归到扩展缓存文件。
   // clangd 合并多个匹配片段的 CompileFlags.Add（实测 23.x；片段层再加一层防御：空 flags 不写）。
   for (const hc of s.headerContexts ?? []) {
     const hcFlags = asStringArray(hc.flags);
@@ -523,7 +533,7 @@ function buildScopeFragment(s: ClangdScopeConfig, marker: { begin: string; end: 
     lines.push('CompileFlags:');
     lines.push('  Add:');
     for (const f of hcFlags) {
-      lines.push(`    - ${f}`);
+      lines.push(`    - ${yamlFlag(f)}`);
     }
   }
   // 用户自由 YAML：后置片段（同一作用域），因此可覆盖上面扩展写入的任意键

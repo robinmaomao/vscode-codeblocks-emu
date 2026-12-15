@@ -22,7 +22,7 @@
 
 | 改动组 | 已自动验证 | 已人工/实测验证 |
 |--------|-----------|------------------|
-| 链接期诊断定位（`src/build/diagnosticPath.ts`） | `tests/test-diagnostic-path.js` **18 断言**：token 拆解（`file:(section)` / `obj:src:(section)` / `file:line`）、文件定位（`cwd` → 工程根 → basename → `.o` 回退源文件；同名多份取后缀匹配）、行号启发式（段名函数名 → 定义；未定义符号 → **调用处**并跳过 `extern`）、按文件缓存、与真实 `OutputParser` 串联 | 现场形态复现：`func_bt.c:(.text.func_bt_warning_discon+0x2e)` 与 MinGW `obj\...\x.o:x.c:(.text+0x9)` |
+| 链接期诊断定位（`src/build/diagnosticPath.ts`） | `tests/test-diagnostic-path.js` **18 断言**：token 拆解（`file:(section)` / `obj:src:(section)` / `file:line`）、文件定位（`cwd` → 工程根 → basename → `.o` 回退源文件；同名多份取后缀匹配）、行号启发式（段名函数名 → 定义；未定义符号 → **调用处**并跳过 `extern`）、按文件缓存、与真实 `OutputParser` 串联 | 现场形态复现：`demo_unit.c:(.text.demo_fn+0x2e)` 与 MinGW `obj\...\x.o:x.c:(.text+0x9)` |
 | 构建引擎接线 | `tests/e2e/test-e2e-linker-diagnostic.js` **7 断言**：真实 gcc 链接失败 → `onStructuredDiagnostic` 的 file = 真实源文件、line = 调用行（第 6 行）、`onDiagnostic` 的 URI 一致、伪路径 `:(.text` 消失 | 真机 MinGW GCC 8.1：`obj\Debug\...\link_err.o:link_err.c:(.text+0x9): undefined reference to ...` |
 | 回归安全 | `test-e2e-build.js` 构建矩阵 48 断言保持全绿（构建命令 / 增量语义 / 产物零变化）；`unit 179 FAIL=0` | — |
 | Agent 开关（`agentPolicy` + `invokeTool`） | `tests/test-agent-policy.js` **34 断言**：设置声明/默认值/双语 nls/文档覆盖、`isAgentEnabled`/`isAgentReadOnly` 真值表、只读白名单逐工具逐动作（8 放行 / 13 拒绝）、`invokeTool` 只读拦截（含工程字节不变）、MCP 暴露计划；`test-mcp-server` M7–M10（关闭 → 空列表 + `disabled`；只读 → `read-only`）；`test-cli` C16（CLI 不受开关影响） | 宿主实测：关闭 `agent.enabled` → `invokeTool` 报未知工具、重开恢复；`agent.readOnly` → `build` 返回 `read-only`；`lm.tools` 快照可能滞后到重载 |

@@ -3,6 +3,20 @@
 本文件记录**正式版**里程碑；近期 dev 迭代的逐轮发布说明见 [`docs/release/`](./docs/release/)（`0.8.xx-dev.md`），
 `0.8.76`–`0.8.128` 的 dev 说明已合并归档到 [`docs/release/archive/`](./docs/release/archive/)；版本号与维护约定见 [`docs/release/00-index.md`](./docs/release/00-index.md)。
 
+## 0.10.4 — 2026-12-15
+
+> 修复版：clangd 头文件宏上下文改为 `-D` 注入，宏的 Go to Definition 回到原始头文件。
+
+- **不再生成上下文头**：`clangdHeaderContext` 把公共前置头中筛选出的宏转换成 `-DNAME=value`（空宏为 `-DNAME=`，函数宏保留参数表），不再生成 `header-context/context-*.h`，也不再写 `-include`。
+- **宏定义导航**：`-E -dD` 提取宏的原始定义文件/行号，新增 `clangdMacroNavigation` 索引与 `DefinitionProvider`；宏定义头（如 `demo_config.h`）里的宏的 Go to Definition 回到原头文件，未命中宏时继续交给 clangd。
+- **实时刷新**：保存头文件或外部 create/change/delete 触发重算；先更新导航索引，`-D` flags 变化才重写 clangd 配置并重启，只有行号变化时只更新索引；关闭 `headerMacroContext` 或关闭工程时清理索引。
+- **宏修改即时生效**：生成拆成「快照 + 应用」两步；宏相关文件（定义文件、工程头、工程/SDK include 目录下的文件、改了 `#include` 的源文件）保存后按 120/250ms 去抖走快应用并 200ms 内重启 clangd；宏分析用会话级缓存与 mtime/size 指纹（改宏定义头只重跑 1 次 `-dM`，改 `.c` 仍命中缓存），`-dD` 惰性。
+- **触发面与文件名/扩展名无关**：`-dD` 解析到的任意扩展名定义文件（含`.def`/无扩展名/工程外 SDK 文件）都有 watcher；非 C 扩展名走 per-file watcher（有上限），工程外定义文件纳入 `-dM` 失效指纹；`-D` 超长时按使用次数保留并留痕。
+- **导航精度**：`DefinitionProvider` 只在 `#if/#ifdef/#ifndef/#elif` 条件行接管，同名变量/形参/成员仍由 clangd 处理；覆盖 `c/cpp/cuda-cpp/objective-c/objective-cpp`。
+- **多工程/共享文件**：同名宏按文档所属工程解析；共享文件按活动工程消歧，根目录重叠且 `-D` 上下文不同仍安全跳过。
+- **兼容性**：`-D` 宏值在 YAML 中使用单引号；Windows 命令行长度有保守上限；旧 `context-*.h` 自动清理。
+- 验证：定向测试覆盖 `-D` 转换、`-dD` 解析、多工程导航、宏缓存与即时刷新接线；真实 GCC/clangd 23.1.3 验证 `textDocument/definition` 不再返回缓存目录、hover 仍识别宏；60 个头文件的临时工程实测「冷 679ms / 热 41ms / 改 `config.h` 后 237ms」。
+
 ## 0.10.3 — 2026-12-14
 
 > 修复版：`.cbp` / `.workspace` 写入路径规范化（对齐 Code::Blocks 25.03 / TinyXML）。
@@ -333,7 +347,7 @@
 
 **修复（clangd inactive regions）**
 
-- **现象**：`config.h` 里 `#define FUNC_BTHID_EN 0` 等宏关闭的代码（`config.c` 中的 `#if FUNC_BTHID_EN` 块）**不变暗**；保存头文件也不刷新，关闭/重开文件或重载窗口才恢复。
+- **现象**：宏定义头（如 `demo_config.h`）里 `#define FEATURE_X 0` 等宏关闭的代码（`demo_config.c` 中的 `#if FEATURE_X` 块）**不变暗**；保存头文件也不刷新，关闭/重开文件或重载窗口才恢复。
 - **根因**：clangd 服务端一直在发送 `textDocument/inactiveRegions`（clangd 22.1.6 日志可见），问题在 vscode-clangd 的装饰生命周期——`LanguageClient.restart()` 复用同一客户端与 Feature，停止阶段 `clear()` 只 `dispose()` 装饰类型却**不清空字段**，重启后重建条件 `if (!this.decorationType)` 永远为假 ⇒ 装饰永不重建，`applyHighlights` 用已释放的类型 `setDecorations` ⇒ 不变暗。
 - **为何 0.8.144 才出现**：0.8.144 为修复 `command 'clangd.applyFix' already exists`，把自动重启从「`clangd.restart` 命令（销毁旧客户端、创建全新客户端/Feature）」改为「`LanguageClient.restart()`（复用同一客户端/Feature）」，第一次踩中该缺陷；0.8.143 及更早版本（含 0.8.141/0.8.142）不复制 Feature，因此从未出现。
 - **修复**：新增 `src/tools/clangdInactiveRegions.ts`，监听 clangd 客户端状态——`Stopped`/`Starting` 时释放并清空装饰类型与区域缓存，`Running` 时装饰类型缺失则重建并重新应用已收到的区域；本扩展每次重启 clangd 后立即触发一次。不改 clangd 扩展本体、不改用户设置、不改诊断/补全/编译数据库。
@@ -397,7 +411,7 @@
 
 **链接期错误（undefined reference）定位与跳转修复**
 
-- **现象**：Build Log 的 **Errors** 条目（`func_bt.c:(.text.func_bt_warning_discon+0x2e)`）点击无反应、构建结束也不自动跳；同一份日志的 **Warnings** 点击可正常跳转。0.8.141 修的是「错误跳转走 `vscode.open` 丢定位」，链接期错误则是**目标路径本身不存在**。
+- **现象**：Build Log 的 **Errors** 条目（`demo_unit.c:(.text.demo_fn+0x2e)`）点击无反应、构建结束也不自动跳；同一份日志的 **Warnings** 点击可正常跳转。0.8.141 修的是「错误跳转走 `vscode.open` 丢定位」，链接期错误则是**目标路径本身不存在**。
 - **根因**：GNU ld 输出 `obj\...\x.o:x.c:(.text+0x9): undefined reference to '…'`（或 `x.c:(.text.函数+0x2e)`）——解析器把 `obj:src:(section)` 整串当成文件名且没有行号；相对路径再按**链接命令的 cwd**（工程执行目录）拼接，得到的路径并不存在 ⇒ `openTextDocument` 失败（既不跳转也不报错）。
 - **修复**：新增纯逻辑模块 `src/build/diagnosticPath.ts`（IO 注入、按文件缓存）并在构建引擎新增 `resolveFile` 钩子：① 文件按 basename 落回工程源码（`x.o` → `x.c` 回退，同名多份取路径后缀匹配）；② 段名带函数名 → 定位到该函数，只有 `.text` 时用消息里的未定义符号 → 定位到**调用处**（跳过 `extern` 声明）。Problems 与 Build Log 共用同一份修正（含行号重算 range）。
 - **兼容**：绝对路径 + 行号已正确的诊断原样透传（resolver 返回 `undefined`）；工程外文件不猜测；`.o/.obj` 仅在工程文件表内回退；无新增设置项/命令。

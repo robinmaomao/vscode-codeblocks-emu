@@ -172,6 +172,39 @@ check('默认最小间隔 >= 合并窗口', CLANGD_RESTART_MIN_INTERVAL_MS >= CL
     check('自定义参数：间隔到点执行', runs === 2, runs);
   }
 
+  // 9b) 单次请求覆盖合并窗口（宏定义文件保存后的立即重启；不改变后续请求的默认值）
+  {
+    let runs = 0;
+    const clock = fakeTimers();
+    const coalescer = createClangdRestartCoalescer(() => { runs++; }, {
+      debounceMs: 1500, minIntervalMs: 5000, now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer,
+    });
+    coalescer.request({ debounceMs: 200, minIntervalMs: 0 });
+    clock.advance(199);
+    check('请求覆盖：199ms 内未执行（仍在 200ms 窗口）', runs === 0, runs);
+    clock.advance(1);
+    check('请求覆盖：200ms 到点立即执行（不等 1.5s）', runs === 1, runs);
+
+    // 覆盖值只影响该次请求：执行后回到构造参数的 1.5s / 5s
+    coalescer.request();
+    clock.advance(1000);
+    check('请求覆盖：执行后回到默认 1.5s 窗口', runs === 1, runs);
+    clock.advance(4000);
+    check('请求覆盖：默认最小间隔（5s）到点执行', runs === 2, runs);
+
+    // 默认请求仍在 5s 最小间隔内：再请求需等到间隔满
+    coalescer.request();
+    clock.advance(1500);
+    check('请求覆盖：默认最小间隔仍生效', runs === 2, runs);
+    clock.advance(3500);
+    check('请求覆盖：最小间隔到点执行', runs === 3, runs);
+
+    // 立即请求可越过最小间隔
+    coalescer.request({ debounceMs: 0, minIntervalMs: 0 });
+    clock.advance(1);
+    check('请求覆盖：立即请求越过最小间隔', runs === 4, runs);
+  }
+
   // ---- waitForClangdRestartable：客户端状态门（applyFix 重复注册的直接根因） ----
   /** 按序列返回状态的探针（最后一个值保持） */
   function stateSeq(...values) {

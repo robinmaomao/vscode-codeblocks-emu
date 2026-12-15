@@ -21,7 +21,7 @@
 
 | 改动组 | 已自动验证 | 已人工/实测验证 |
 |--------|-----------|------------------|
-| 链接期诊断定位（`src/build/diagnosticPath.ts`） | `tests/test-diagnostic-path.js` **18 断言**：token 拆解（`file:(section)` / `obj:src:(section)` / `file:line`）、文件定位（`cwd` → 工程根 → basename → `.o` 回退源文件；同名多份取后缀匹配）、行号启发式（段名函数名 → 定义；未定义符号 → **调用处**并跳过 `extern`）、按文件缓存、与真实 `OutputParser` 串联 | 现场形态复现：`func_bt.c:(.text.func_bt_warning_discon+0x2e)` 与 MinGW `obj\...\x.o:x.c:(.text+0x9)` |
+| 链接期诊断定位（`src/build/diagnosticPath.ts`） | `tests/test-diagnostic-path.js` **18 断言**：token 拆解（`file:(section)` / `obj:src:(section)` / `file:line`）、文件定位（`cwd` → 工程根 → basename → `.o` 回退源文件；同名多份取后缀匹配）、行号启发式（段名函数名 → 定义；未定义符号 → **调用处**并跳过 `extern`）、按文件缓存、与真实 `OutputParser` 串联 | 现场形态复现：`demo_unit.c:(.text.demo_fn+0x2e)` 与 MinGW `obj\...\x.o:x.c:(.text+0x9)` |
 | 构建引擎接线 | `tests/e2e/test-e2e-linker-diagnostic.js` **7 断言**：真实 gcc 链接失败 → `onStructuredDiagnostic` 的 file = 真实源文件、line = 调用行（第 6 行）、`onDiagnostic` 的 URI 一致、伪路径 `:(.text` 消失 | 真机 MinGW GCC 8.1：`obj\Debug\...\link_err.o:link_err.c:(.text+0x9): undefined reference to ...` |
 | 回归安全 | `test-e2e-build.js` 构建矩阵 48 断言保持全绿（构建命令 / 增量语义 / 产物零变化）；`unit 179 FAIL=0` | — |
 | 文档与版本标记 | `test-contract.js` G1/G2/G3（CHANGELOG / README / 根目录 VSIX 版本）、`test-doc-consistency.js` D1/D1b/D3/D4/D5；`gen-release-notes.js --check`（13 条发布页） | `npm run coverage:matrix` 重新生成（命令 111 / 设置 83 未变） |
@@ -62,5 +62,5 @@
 
 ## 5. 待办与已知限制
 
-- **人工验收（建议）**：打开含 `undefined reference` 的工程并构建 → Build Log 的 Errors 条目应显示 `源文件:行`（如 `func_bt.c:6`），点击跳到调用行；构建结束自动跳首个错误亦生效；Problems 面板同一错误点击可跳。
+- **人工验收（建议）**：打开含 `undefined reference` 的工程并构建 → Build Log 的 Errors 条目应显示 `源文件:行`（如 `demo_unit.c:6`），点击跳到调用行；构建结束自动跳首个错误亦生效；Problems 面板同一错误点击可跳。
 - **已记录不修**：`codeblocks.detectCompilers` 覆盖缺口（沿用 0.8.139 说明）；`codeblocks.restartClangd` 属排障转发命令，不单独做覆盖矩阵登记；ccache 对非 ASCII **文件/目录名**的限制不变（只告警 + 文档指引）。

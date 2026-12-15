@@ -1,7 +1,7 @@
 # 架构与模块地图
 
 > 目的：给后续功能开发一个稳定的落点说明。本文只描述**当前实现**与**已规划的拆分边界**，不重复用户文档。
-> 基线：0.10.3（工程文件写入规范化后）。
+> 基线：0.10.4（工程文件写入规范化后）。
 
 ## 1. 数据流
 
@@ -20,8 +20,9 @@ flowchart LR
   Build --> CommandGen["src/compiler/commandGenerator.ts"]
   CommandGen --> CompilerXML["resources/compilers/options_*.xml"]
   CommandGen --> CompileDB["src/build/compileCommands.ts"]
-  CompileDB --> HeaderCtx["src/tools/clangdHeaderContext.ts\n公共前置头 → 宏上下文"]
+  CompileDB --> HeaderCtx["src/tools/clangdHeaderContext.ts\n公共前置头 → -D 宏 + 定义位置"]
   HeaderCtx --> ClangdCfg["src/tools/clangd.ts\nconfig.yaml 头文件回退"]
+  HeaderCtx --> MacroNav["src/tools/clangdMacroNavigation.ts\n宏定义索引 / DefinitionProvider"]
   Build --> Output["Build Log / Problems / 输出通道"]
   Debug --> DAP["VS Code Debug Adapter"]
   Writer --> TextIO["src/model/projectTextFile.ts\n编码 / BOM"]
@@ -34,7 +35,8 @@ flowchart LR
 - XML 属性编解码只允许走 `model/xml.ts`（TinyXML 语义）；定点改写（Unit / workspace 依赖）只允许走
   `model/xmlText.ts` + `project/unitText.ts` / `model/workspaceWriter.ts`，不得再写正则手术。
 - 构建命令由 `commandGenerator` 生成，`buildEngine` 负责状态机、进程执行与诊断解析。
-- clangd 头文件上下文：`compileCommands` 产出真实编译命令 → `clangdHeaderContext` 识别公共前置头并用工程编译器展开宏、生成仅含 `#define` 的缓存上下文头 → `clangd` 写入 `config.yaml` 头文件回退片段（不直接包含前置头，避免递归）。
+- clangd 头文件上下文：`compileCommands` 产出真实编译命令 → `clangdHeaderContext` 识别公共前置头并用工程编译器展开宏，只保留头文件条件表达式使用的宏并转换为 `-D` 参数（不再生成/包含上下文头）→ `clangd` 写入 `config.yaml` 头文件回退片段。`-dD`（惰性：先扫工程头文件，缺失定义才调用编译器）同时提取宏的原始定义文件/行号，写入 `clangdMacroNavigation` 索引；`DefinitionProvider` 在预处理条件行命中宏时返回原始位置，其它位置交回 clangd。
+- clangd 生成拆成「快照 + 应用」：`generateClangdForWorkspaceInternal` 收集编译命令、写 DB 并保存 `ClangdSnapshot`；`applyClangdSnapshot` 用快照重算宏上下文、写 `config.yaml`、按需重启。宏定义文件保存走快路径（`refreshMacroContextFast`：120ms 去抖 + 复用快照 + 200ms 立即重启），快照签名（`clangdSnapshotSignature`）覆盖 `CLANGD_GENERATED_KEYS`、编译器设置与工程/目标/文件集合，签名不一致才回退全量生成；应用层单飞 + 尾随合并，连续保存不会并发改索引。头文件扩展名与 `PathMatch` 由 `tools/clangdHeaderExtensions.ts` 统一提供，避免两处清单漂移。
 - 调试由 `gdbDebugAdapter` 直接驱动 GDB/MI，DAP 事件交给 VS Code。
 - 所有工程文件写入必须经 `projectTextFile` → `atomicWrite.writeFileAtomicSync`（保留编码/BOM 且避免截断）。
 
@@ -48,7 +50,7 @@ flowchart LR
 | `src/debug/` | GDB/MI 会话、DAP 适配器、内存格式化 | 通过 `debugRegistry` 与 UI 解耦 |
 | `src/project/` | 新建/导入/模板、递归添加、`<Unit>` 文本手术（`unitText.ts`） | 文件级操作 |
 | `src/search/` | 工程内搜索、历史、worker | 只搜索已打开 `.cbp` |
-| `src/tools/` | AStyle、TODO、书签、编码、clangd（配置 / 外部改动刷新 / 重启合并 / 头文件宏上下文）、Profiler、SymTab、Copy Strings、LRU | 多数为纯函数或可注入依赖 |
+| `src/tools/` | AStyle、TODO、书签、编码、clangd（配置 / 外部改动刷新 / 重启合并 / 头文件宏上下文 / 头文件扩展名唯一来源 `clangdHeaderExtensions` / 宏定义导航索引 `clangdMacroNavigation`）、Profiler、SymTab、Copy Strings、LRU | 多数为纯函数或可注入依赖 |
 | `src/ui/` | TreeView / WebView 面板 / 状态栏菜单 | 展示层；面板含内联 HTML |
 | `src/ui/webview/` | WebView 公共运行时（nonce/CSP/HTML 转义/JSON 注入） | 新面板必须复用 |
 | `src/features/` | 从 `extension.ts` 拆出的命令/功能模块 | 通过依赖注入访问共享状态 |

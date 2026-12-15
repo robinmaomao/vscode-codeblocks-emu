@@ -2,10 +2,17 @@
  * clangd 头文件宏上下文 —— 还原源文件的公共前置头宏环境。
  *
  * 背景：compile_commands.json 只有 .c/.cpp 条目，clangd 打开 .h 时使用 config.yaml 的头文件回退
- * flag。若工程通过 `include.h -> config.h -> config_boombox.h` 注入功能宏，而头文件本身没有
- * `#include "config.h"`，头文件独立分析时这些宏不存在，`#if FUNC_X` 会被判为 0（inactive regions
- * 变灰）。本模块从源文件的公共前置头出发，用真实编译器展开宏，生成只含 `#define` 的上下文头，
- * 供 header fallback 以 `-include` 注入——不直接包含前置头，因此不会触发递归包含。
+ * flag。若工程通过「主头文件 → 配置头 → 板级配置头」这类 include 链注入功能宏，而目标头文件本身
+ * 没有包含配置头，头文件独立分析时这些宏不存在，`#if FEATURE_X` 会被判为 0（inactive regions
+ * 变灰）。本模块从源文件的公共前置头出发，用真实编译器展开宏，把选中的宏转换成 `-DNAME=value`
+ * 写入 header fallback。
+ *
+ * 这里的判定完全不依赖具体文件名/扩展名：任何被 include 链包含、且参与条件表达式的宏都会进入
+ * 上下文；宏定义位置由编译器 `-dD` 或工程头扫描得出，可以是任意文件名。
+ *
+ * 为什么不再生成 `-include context.h`：clangd 会把宏定义位置归到该上下文文件，Go to Definition
+ * 因而跳到扩展缓存目录。`-D` 宏来自命令行，clangd 不返回定义位置；原头文件位置由
+ * `MacroNavigationIndex` + DefinitionProvider 补充。
  */
 import * as crypto from 'crypto';
 import * as fs from 'fs';
@@ -14,31 +21,105 @@ import { spawnSync } from 'child_process';
 import { tokenizeCommand } from '../build/commandTokens';
 import type { CompileCommandEntry } from '../build/compileCommands';
 import type { Project } from '../model/types';
+import { HEADER_PATH_MATCH_EXTENSIONS, isHeaderExtension } from './clangdHeaderExtensions';
 
-const HEADER_EXTENSIONS = new Set(['.h', '.hh', '.hpp', '.hxx', '.h++', '.inl', '.inc', '.ipp', '.tpp']);
 const CPP_EXTENSIONS = new Set(['.cc', '.cp', '.cpp', '.cxx', '.c++', '.mm']);
 const PRELUDE_SCAN_LINES = 100;
 const PRELUDE_MAX_PER_SOURCE = 4;
 const PRELUDE_MAX_CANDIDATES = 3;
 const MACRO_DUMP_TIMEOUT_MS = 15000;
-const MACRO_DUMP_MAX_BUFFER = 32 * 1024 * 1024;
+const MACRO_DUMP_MAX_BUFFER = 64 * 1024 * 1024;
+/** 单个工程写入 clangd 配置的 -D flags 保守长度上限，避免 Windows 命令行过长导致整体失败 */
+const MAX_DEFINE_FLAGS_CHARS = 24000;
+
+/** 宏定义原始位置（1-based 行号；VS Code Position 使用 line - 1） */
+export interface MacroDefinitionLocation {
+  name: string;
+  file: string;
+  line: number;
+  column: number;
+}
 
 /** 头文件宏上下文生成结果 */
 export interface HeaderMacroContextResult {
-  /** 生成的上下文头绝对路径（没有可注入宏时为空） */
-  path?: string;
-  /** 写入的宏数量 */
+  /** 可直接写入 clangd CompileFlags.Add 的 -D 参数 */
+  defines: string[];
+  /** 注入宏数量 */
   macroCount: number;
-  /** 上下文文件内容是否变化 */
-  changed: boolean;
-  /** 内容哈希（仅由宏定义决定；相同宏集合可复用同一文件） */
-  hash?: string;
   /** 选中的公共前置头 */
   preludes: string[];
+  /** 每个被注入宏的原始定义位置（供 DefinitionProvider 导航） */
+  definitions: MacroDefinitionLocation[];
   /** 跳过原因（便于输出通道排查） */
   reason?: string;
   /** 因多前置头取值冲突而跳过的宏数 */
   conflicts: number;
+  /** 因 `-D` 长度上限而未注入的宏数（按使用次数保留最常用的部分） */
+  budgetDropped: number;
+}
+
+// ———— 会话级缓存：保存头文件时只重算受影响的部分 ————
+
+interface SourcePreludeCacheEntry {
+  /** 源文件 stat（内容变化即失效；与工程/命令结构无关） */
+  mtimeMs: number;
+  size: number;
+  /** include 搜索目录签名（目录变化会改变引号 include 的解析结果） */
+  includeSignature: string;
+  /** 该源文件开头包含的头文件绝对路径 */
+  preludes: string[];
+}
+interface FileNeedsCacheEntry {
+  mtimeMs: number;
+  size: number;
+  needs: HeaderMacroNeeds;
+}
+interface FileDefsCacheEntry {
+  mtimeMs: number;
+  size: number;
+  definitions: MacroDefinitionLocation[];
+}
+interface MacroDumpCacheEntry {
+  key: string;
+  dump: string | undefined;
+}
+
+const sourcePreludeCache = new Map<string, SourcePreludeCacheEntry>();
+const fileNeedsCache = new Map<string, FileNeedsCacheEntry>();
+const fileDefsCache = new Map<string, FileDefsCacheEntry>();
+const macroDumpCache = new Map<string, MacroDumpCacheEntry>();
+const CACHE_MAX_ENTRIES = 256;
+
+let compilerDumpCalls = 0;
+let compilerDefinitionDumpCalls = 0;
+
+/** 清空宏上下文缓存（全量生成 / 编译器或工程结构变化时调用） */
+export function resetHeaderMacroContextCaches(): void {
+  sourcePreludeCache.clear();
+  fileNeedsCache.clear();
+  fileDefsCache.clear();
+  macroDumpCache.clear();
+  compilerDumpCalls = 0;
+  compilerDefinitionDumpCalls = 0;
+}
+
+/** 缓存与编译器调用统计（测试/诊断用） */
+export function macroContextCacheStats(): {
+  macroDumps: number; definitionDumps: number; preludes: number; needs: number; sources: number;
+} {
+  return {
+    macroDumps: compilerDumpCalls,
+    definitionDumps: compilerDefinitionDumpCalls,
+    preludes: fileDefsCache.size,
+    needs: fileNeedsCache.size,
+    sources: sourcePreludeCache.size,
+  };
+}
+
+function trimCache(map: Map<string, unknown>): void {
+  if (map.size <= CACHE_MAX_ENTRIES) return;
+  const first = map.keys().next();
+  if (!first.done) map.delete(first.value);
 }
 
 export interface HeaderMacroContextOptions {
@@ -47,11 +128,16 @@ export interface HeaderMacroContextOptions {
   rawEntries: CompileCommandEntry[];
   /** 工程 include 搜索目录（绝对路径） */
   includeDirs: string[];
-  /** 扩展缓存根目录（上下文写入 <cacheDir>/header-context/） */
+  /** 扩展缓存根目录（仅用于清理旧版 <cacheDir>/header-context/ 产物） */
   cacheDir: string;
   /** 已解析的 C / C++ 编译器路径 */
   compilerC?: string;
   compilerCpp?: string;
+  /**
+   * 额外纳入失效指纹的文件（通常是上次生成的宏定义文件，可能位于工程外/SDK 目录）。
+   * `-dM` 展开的是整条 include 链，链上的外部头改动必须让缓存失效。
+   */
+  extraWatchFiles?: string[];
 }
 
 interface PreludeCandidate {
@@ -66,7 +152,7 @@ function pathKey(p: string): string {
 }
 
 function isHeaderFile(file: string): boolean {
-  return HEADER_EXTENSIONS.has(path.extname(file).toLowerCase());
+  return isHeaderExtension(path.extname(file));
 }
 
 function isCppSource(file: string): boolean {
@@ -88,6 +174,18 @@ function resolveInclude(fromFile: string, include: string, includeDirs: string[]
 
 /** 读取源文件开头的引号 include（遇到第一行代码即停止；避免把函数体内的 include 当成前置头） */
 function readSourcePreludes(entry: CompileCommandEntry, includeDirs: string[]): string[] {
+  const includeSignature = includeDirs.map((d) => pathKey(d)).join('\u0000');
+  const key = pathKey(entry.file);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(entry.file);
+  } catch {
+    return [];
+  }
+  const cached = sourcePreludeCache.get(key);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size && cached.includeSignature === includeSignature) {
+    return cached.preludes;
+  }
   let text: string;
   try {
     text = fs.readFileSync(entry.file, 'utf-8');
@@ -114,6 +212,8 @@ function readSourcePreludes(entry: CompileCommandEntry, includeDirs: string[]): 
     // 第一行实际代码：前置头区结束
     break;
   }
+  sourcePreludeCache.set(key, { mtimeMs: stat.mtimeMs, size: stat.size, includeSignature, preludes: out });
+  trimCache(sourcePreludeCache);
   return out;
 }
 
@@ -175,6 +275,8 @@ export interface HeaderMacroNeeds {
   used: Set<string>;
   /** include guard 宏（绝不能注入，否则会把头文件自身整体跳过） */
   guards: Set<string>;
+  /** 每个宏被多少个头文件的条件表达式使用（用于 -D 预算不足时优先保留常用宏） */
+  counts?: Map<string, number>;
 }
 
 const CONDITIONAL_KEYWORDS = new Set(['defined', 'if', 'ifdef', 'ifndef', 'elif', 'true', 'false']);
@@ -185,31 +287,65 @@ function collectIdentifiers(expr: string): string[] {
     .filter((name) => !CONDITIONAL_KEYWORDS.has(name));
 }
 
+/** 解析单个头文件的条件宏与 include guard */
+function parseHeaderMacroNeeds(text: string): HeaderMacroNeeds {
+  const used = new Set<string>();
+  const guards = new Set<string>();
+  for (const m of text.matchAll(/^\s*#\s*(?:if|ifdef|ifndef|elif)\b(.*)$/gm)) {
+    for (const name of collectIdentifiers(m[1])) used.add(name);
+  }
+  const head = text.slice(0, 8192);
+  const guardPatterns = [
+    /^\s*#\s*ifndef\s+([A-Za-z_][A-Za-z0-9_]*)\s*\r?\n\s*#\s*define\s+\1\b/m,
+    /^\s*#\s*if\s*!\s*defined\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*\r?\n\s*#\s*define\s+\1\b/m,
+  ];
+  for (const re of guardPatterns) {
+    const m = head.match(re);
+    if (m) guards.add(m[1]);
+  }
+  return { used, guards };
+}
+
+/** 读取单个头文件的条件宏（按 mtime + size 缓存；改一个宏定义头时只重读它） */
+function collectHeaderMacroNeedsForFile(file: string): HeaderMacroNeeds | undefined {
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(file);
+  } catch {
+    return undefined;
+  }
+  if (!stat.isFile()) return undefined;
+  const key = pathKey(file);
+  const cached = fileNeedsCache.get(key);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.needs;
+  let text: string;
+  try {
+    text = fs.readFileSync(file, 'utf-8').replace(/^\uFEFF/, '');
+  } catch {
+    return undefined;
+  }
+  const needs = parseHeaderMacroNeeds(text);
+  fileNeedsCache.set(key, { mtimeMs: stat.mtimeMs, size: stat.size, needs });
+  trimCache(fileNeedsCache);
+  return needs;
+}
+
 /** 读取工程头文件中的条件宏与 include guard */
 export function collectHeaderMacroNeeds(headerFiles: string[]): HeaderMacroNeeds {
   const used = new Set<string>();
   const guards = new Set<string>();
+  const counts = new Map<string, number>();
   for (const file of headerFiles) {
-    let text: string;
-    try {
-      text = fs.readFileSync(file, 'utf-8').replace(/^\uFEFF/, '');
-    } catch {
-      continue;
+    const needs = collectHeaderMacroNeedsForFile(file);
+    if (!needs) continue;
+    for (const name of needs.used) {
+      used.add(name);
+      // 按“多少个头文件使用”计数（同一文件内多次使用只记一次）
+      counts.set(name, (counts.get(name) ?? 0) + 1);
     }
-    for (const m of text.matchAll(/^\s*#\s*(?:if|ifdef|ifndef|elif)\b(.*)$/gm)) {
-      for (const name of collectIdentifiers(m[1])) used.add(name);
-    }
-    const head = text.slice(0, 8192);
-    const guardPatterns = [
-      /^\s*#\s*ifndef\s+([A-Za-z_][A-Za-z0-9_]*)\s*\r?\n\s*#\s*define\s+\1\b/m,
-      /^\s*#\s*if\s+!\s*defined\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*\r?\n\s*#\s*define\s+\1\b/m,
-    ];
-    for (const re of guardPatterns) {
-      const m = head.match(re);
-      if (m) guards.add(m[1]);
-    }
+    for (const name of needs.guards) guards.add(name);
   }
-  return { used, guards };
+  return { used, guards, counts };
 }
 
 /** 从 -dM 输出解析宏名 → 完整定义行 */
@@ -218,6 +354,114 @@ export function parseMacroDump(text: string): Map<string, string> {
   for (const line of text.split(/\r?\n/)) {
     const m = line.match(/^#define\s+([A-Za-z_][A-Za-z0-9_]*)\b/);
     if (m) out.set(m[1], line.trimEnd());
+  }
+  return out;
+}
+
+/** 从 `#define NAME...` 行取宏名 */
+function macroNameFromDefineLine(line: string): string | undefined {
+  return line.match(/^#define\s+([A-Za-z_][A-Za-z0-9_]*)\b/)?.[1];
+}
+
+/**
+ * 把选中的宏定义行转换成 clangd 命令行参数。
+ *
+ * 空宏必须写成 `-DNAME=`：裸 `-DNAME` 会被 GCC/Clang 当作 `-DNAME=1`，改变条件分支语义。
+ * 函数宏的参数表必须紧贴宏名；替换体中的空格保留为一个 argv 元素。
+ */
+export function buildMacroDefineFlags(macroLines: string[]): string[] {
+  const out: string[] = [];
+  for (const line of macroLines) {
+    const m = line.match(/^#define\s+([A-Za-z_][A-Za-z0-9_]*)(\([^)]*\))?[ \t]*([\s\S]*)$/);
+    if (!m) continue;
+    const body = m[3].replace(/\s+$/, '');
+    if (/[\r\n\0]/.test(body)) continue;
+    out.push(`-D${m[1]}${m[2] ?? ''}=${body}`);
+  }
+  return out;
+}
+
+/** 解码 GCC/Clang 行标记里的 C 风格路径（主要处理 Windows 的 `\\` 与 `\"`） */
+function decodePreprocessorPath(raw: string): string {
+  // GCC/Clang 只转义反斜杠与双引号；其它反斜杠保持原样，避免把单反斜杠 Windows 路径吃掉。
+  return raw.replace(/\\([\\"])/g, '$1');
+}
+
+/**
+ * 解析 `compiler -E -dD` 输出中的宏定义位置。
+ *
+ * `-dD` 会输出 `# <line> "<file>"` 行标记，随后是预处理后的行与 `#define` 指令。
+ * 只保留 keep 中的宏；同名宏以最后一个仍生效的定义为准（`#undef` 会清除）。
+ */
+export function parseMacroDefinitionDump(text: string, keep?: Set<string>): Map<string, MacroDefinitionLocation> {
+  const out = new Map<string, MacroDefinitionLocation>();
+  let file = '';
+  let line = 1;
+  for (const raw of text.split(/\r?\n/)) {
+    const marker = raw.match(/^#\s+(\d+)\s+"((?:\\.|[^"\\])*)"/);
+    if (marker) {
+      file = decodePreprocessorPath(marker[2]);
+      line = Number(marker[1]);
+      continue;
+    }
+    if (!file || /^<.*>$/.test(file)) {
+      line++;
+      continue;
+    }
+    const def = raw.match(/^#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)\b/);
+    if (def) {
+      const name = def[1];
+      if (!keep || keep.has(name)) {
+        out.set(name, { name, file: path.normalize(file), line, column: 0 });
+      }
+      line++;
+      continue;
+    }
+    const undef = raw.match(/^#\s*undef\s+([A-Za-z_][A-Za-z0-9_]*)\b/);
+    if (undef) out.delete(undef[1]);
+    line++;
+  }
+  return out;
+}
+
+/**
+ * `-dD` 不可用时的保底：直接扫描工程头文件中的 `#define NAME`。
+ * 不处理注释/条件分支，只用于让工程内的宏定义仍可导航；正常路径优先 `-dD`。
+ * 按 mtime + size 缓存解析结果：保存一个头文件只重读它一个。
+ */
+function scanMacroDefinitionsInHeaders(files: string[], names: Set<string>): Map<string, MacroDefinitionLocation> {
+  const out = new Map<string, MacroDefinitionLocation>();
+  if (!names.size) return out;
+  for (const file of files) {
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(file);
+    } catch {
+      continue;
+    }
+    const key = pathKey(file);
+    let entry = fileDefsCache.get(key);
+    if (!entry || entry.mtimeMs !== stat.mtimeMs || entry.size !== stat.size) {
+      let text: string;
+      try {
+        text = fs.readFileSync(file, 'utf-8').replace(/^\uFEFF/, '');
+      } catch {
+        continue;
+      }
+      const definitions: MacroDefinitionLocation[] = [];
+      const lines = text.split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        const m = lines[i].match(/^\s*#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)\b/);
+        if (!m) continue;
+        definitions.push({ name: m[1], file: path.normalize(file), line: i + 1, column: 0 });
+      }
+      entry = { mtimeMs: stat.mtimeMs, size: stat.size, definitions };
+      fileDefsCache.set(key, entry);
+      trimCache(fileDefsCache);
+    }
+    for (const d of entry.definitions) {
+      if (names.has(d.name) && !out.has(d.name)) out.set(d.name, d);
+    }
   }
   return out;
 }
@@ -273,56 +517,13 @@ export function selectContextMacros(
   return [...selected].sort().map((name) => withMap.get(name) as string);
 }
 
-/** 生成只含宏定义的上下文头（不包含任何 #include，避免递归包含） */
-export function buildContextHeader(macroLines: string[], hash: string): string {
-  if (!macroLines.length) return '';
-  const guard = `CB_HEADER_MACRO_CONTEXT_${hash.replace(/[^0-9A-Fa-f]/g, '').toUpperCase()}`;
-  return [
-    '/* Generated by Code::Blocks extension — header macro context. Do not edit. */',
-    `#ifndef ${guard}`,
-    `#define ${guard}`,
-    '',
-    ...macroLines,
-    '',
-    `#endif // ${guard}`,
-    '',
-  ].join('\n');
-}
-
-function contentHash(macroLines: string[]): string {
-  return crypto.createHash('sha1').update(macroLines.join('\n')).digest('hex').slice(0, 12);
-}
-
-function writeIfChanged(file: string, content: string): boolean {
-  let old = '';
-  try {
-    old = fs.readFileSync(file, 'utf-8');
-  } catch {
-    old = '';
-  }
-  if (old === content) return false;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${Date.now()}.tmp`);
-  fs.writeFileSync(tmp, content, 'utf-8');
-  try {
-    fs.renameSync(tmp, file);
-  } catch {
-    try {
-      fs.writeFileSync(file, content, 'utf-8');
-    } finally {
-      try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
-    }
-  }
-  return true;
-}
-
 export interface MacroDumpCommand {
   program: string;
   args: string[];
 }
 
 /**
- * 把一条真实编译命令改造成 `compiler -E -dM ... -`：
+ * 把一条真实编译命令改造成 `compiler -E -dM|-dD ... -`：
  * 去掉 -c / -o / 依赖输出 / 源文件 token，保留 -I/-D/-U/-include 等预处理参数。
  */
 export function buildMacroDumpCommand(
@@ -330,6 +531,7 @@ export function buildMacroDumpCommand(
   compilerPath: string,
   language: 'c' | 'c++',
   includeHeader?: string,
+  dumpMode: 'dM' | 'dD' = 'dM',
 ): MacroDumpCommand | undefined {
   if (!compilerPath) return undefined;
   const tokens = tokenizeCommand(entry.command);
@@ -338,7 +540,7 @@ export function buildMacroDumpCommand(
   const sourceKey = pathKey(entry.file);
   const args: string[] = [];
   const dropWithNext = new Set(['-o', '-MF', '-MT', '-MQ', '-x']);
-  const dropSelf = new Set(['-c', '-MD', '-MMD', '-MP', '-M', '-MM', '-E', '-dM', '-fsyntax-only']);
+  const dropSelf = new Set(['-c', '-MD', '-MMD', '-MP', '-M', '-MM', '-E', '-dM', '-dD', '-fsyntax-only']);
   for (let i = 1; i < tokens.length; i++) {
     const t = tokens[i];
     if (dropSelf.has(t.value)) continue;
@@ -348,7 +550,7 @@ export function buildMacroDumpCommand(
     args.push(t.value);
   }
   if (includeHeader) args.push('-include', includeHeader);
-  args.push('-E', '-dM', '-x', language, '-');
+  args.push('-E', `-${dumpMode}`, '-x', language, '-');
   return { program: compilerPath, args };
 }
 
@@ -427,17 +629,84 @@ export function extractHeaderPreprocessorFlags(entries: CompileCommandEntry[]): 
   return { flags, conflicts };
 }
 
-/** 生成单个工程的宏上下文头；失败/无公共前置头时返回原因 */
+/** 宏展开命令的缓存签名（编译器 + 参数 + 命令行 -include 文件 mtime） */
+function macroDumpCommandSignature(cmd: MacroDumpCommand, cwd: string): string {
+  const parts = [cmd.program, ...cmd.args];
+  for (let i = 0; i < cmd.args.length; i++) {
+    if (cmd.args[i] !== '-include' && cmd.args[i] !== '-imacros') continue;
+    const file = cmd.args[i + 1];
+    if (!file) continue;
+    const abs = path.isAbsolute(file) ? file : path.resolve(cwd, file);
+    try {
+      const st = fs.statSync(abs);
+      parts.push(`${abs}:${st.mtimeMs}:${st.size}`);
+    } catch {
+      parts.push(`${abs}:missing`);
+    }
+  }
+  return crypto.createHash('sha1').update(parts.join('\u0000')).digest('hex');
+}
+
+/**
+ * 参与 `-dM` 展开的文件集合的 stat 指纹。
+ *
+ * `-dM` 展开的是「源文件 → 前置头 → 配置头 → …」整条 include 链，链上任一文件改动都会改变宏值，
+ * 而命令签名只包含命令行上的 `-include` 文件。因此把工程头文件、前置头，以及上次生成的宏定义文件
+ * （可能在工程外/SDK 目录）的 mtime/size 一并纳入缓存键：改宏定义头立即失效，编辑 .c 源文件仍命中。
+ */
+function headerFilesSignature(files: string[]): string {
+  const hash = crypto.createHash('sha1');
+  for (const file of files) {
+    try {
+      const st = fs.statSync(file);
+      hash.update(`${pathKey(file)}:${st.mtimeMs}:${st.size}\n`);
+    } catch {
+      hash.update(`${pathKey(file)}:missing\n`);
+    }
+  }
+  return hash.digest('hex');
+}
+
+function cachedMacroDump(key: string, cmd: MacroDumpCommand, cwd: string, definitionMode = false): string | undefined {
+  // 命中缓存（含“上次就失败”的 undefined）时不再调用编译器
+  if (macroDumpCache.has(key)) return macroDumpCache.get(key)?.dump;
+  if (definitionMode) compilerDefinitionDumpCalls++;
+  else compilerDumpCalls++;
+  const dump = runMacroDump(cmd, cwd);
+  macroDumpCache.set(key, { key, dump });
+  trimCache(macroDumpCache);
+  return dump;
+}
+
+/** 生成单个工程的宏上下文；失败/无公共前置头时返回原因 */
 export function createProjectHeaderMacroContext(options: HeaderMacroContextOptions): HeaderMacroContextResult {
   const preludes = detectProjectPreludes(options.rawEntries, options.includeDirs);
-  if (!preludes.length) return { macroCount: 0, changed: false, preludes: [], conflicts: 0, reason: 'no-common-prelude' };
+  const preludeFiles = (): string[] => preludes.map((p) => p.file);
+  const empty = (reason: string, preludeList: string[] = [], conflictCount = 0): HeaderMacroContextResult => ({
+    defines: [], macroCount: 0, preludes: preludeList, definitions: [], conflicts: conflictCount, budgetDropped: 0, reason,
+  });
+  if (!preludes.length) return empty('no-common-prelude');
   const headerFiles = collectProjectHeaderFiles(options.project, preludes.map((p) => p.file));
   const needs = collectHeaderMacroNeeds(headerFiles);
-  if (!needs.used.size) return { macroCount: 0, changed: false, preludes: preludes.map((p) => p.file), conflicts: 0, reason: 'no-conditional-macros' };
+  if (!needs.used.size) return empty('no-conditional-macros', preludeFiles());
+  // 参与 -dM 失效判定的文件：工程头 + 前置头 + 上次生成的宏定义文件（去重）
+  const watchSet = new Set<string>();
+  for (const f of [...headerFiles, ...(options.extraWatchFiles ?? [])]) {
+    if (f) watchSet.add(path.normalize(f));
+  }
+  const headersSignature = headerFilesSignature([...watchSet]);
 
+  interface PreludeRun {
+    prelude: PreludeCandidate;
+    language: 'c' | 'c++';
+    compilerPath: string;
+    commandSignature: string;
+  }
+  const runs: PreludeRun[] = [];
   const merged = new Map<string, string>();
   const baselineNames = new Set<string>();
   const conflicts = new Set<string>();
+  const baselineByCommand = new Map<string, string | undefined>();
   let successfulDump = false;
   for (const prelude of preludes) {
     const language: 'c' | 'c++' = isCppSource(prelude.sample.file) ? 'c++' : 'c';
@@ -448,8 +717,22 @@ export function createProjectHeaderMacroContext(options: HeaderMacroContextOptio
     const withCmd = buildMacroDumpCommand(prelude.sample, compilerPath, language, prelude.file);
     const baseCmd = buildMacroDumpCommand(prelude.sample, compilerPath, language);
     if (!withCmd || !baseCmd) continue;
-    const withDump = runMacroDump(withCmd, prelude.sample.directory);
-    const baseDump = runMacroDump(baseCmd, prelude.sample.directory);
+    let preludeStat: fs.Stats;
+    try {
+      preludeStat = fs.statSync(prelude.file);
+    } catch {
+      continue;
+    }
+    const commandSignature = macroDumpCommandSignature(withCmd, prelude.sample.directory);
+    const withKey = `M:${commandSignature}:${headersSignature}`;
+    const withDump = cachedMacroDump(withKey, withCmd, prelude.sample.directory);
+
+    const baseSignature = macroDumpCommandSignature(baseCmd, prelude.sample.directory);
+    let baseDump = baselineByCommand.get(baseSignature);
+    if (!baselineByCommand.has(baseSignature)) {
+      baseDump = cachedMacroDump(`B:${baseSignature}`, baseCmd, prelude.sample.directory);
+      baselineByCommand.set(baseSignature, baseDump);
+    }
     if (withDump === undefined || baseDump === undefined) continue;
     successfulDump = true;
     for (const name of parseMacroDump(baseDump).keys()) baselineNames.add(name);
@@ -459,21 +742,89 @@ export function createProjectHeaderMacroContext(options: HeaderMacroContextOptio
       if (existing !== undefined && existing !== line) conflicts.add(name);
       else if (existing === undefined) merged.set(name, line);
     }
+    runs.push({ prelude, language, compilerPath, commandSignature });
   }
-  if (!successfulDump) return { macroCount: 0, changed: false, preludes: preludes.map((p) => p.file), conflicts: 0, reason: 'preprocessor-failed' };
+  if (!successfulDump) return empty('preprocessor-failed', preludeFiles());
 
   const withDump = [...merged.values()].join('\n');
   // baseline 只用于排除命令行的 -D/编译器内建宏；单个文本即可（名字集合已合并到 baselineNames）
   const baselineDump = [...baselineNames].map((n) => `#define ${n}`).join('\n');
   const lines = selectContextMacros(withDump, baselineDump, needs, conflicts);
-  if (!lines.length) return { macroCount: 0, changed: false, preludes: preludes.map((p) => p.file), conflicts: conflicts.size, reason: 'no-used-macros' };
+  if (!lines.length) return empty('no-used-macros', preludeFiles(), conflicts.size);
 
-  const hash = contentHash(lines);
-  const outDir = path.join(options.cacheDir, 'header-context');
-  const outPath = path.join(outDir, `context-${hash}.h`);
-  const content = buildContextHeader(lines, hash);
-  const changed = writeIfChanged(outPath, content);
-  return { path: outPath, macroCount: lines.length, changed, hash, preludes: preludes.map((p) => p.file), conflicts: conflicts.size };
+  // 无法安全转换的行不写入 clangd；保持 defines 与 definitions 的宏名集合一致。
+  const convertible = lines.filter((line) => buildMacroDefineFlags([line]).length === 1);
+  if (!convertible.length) return empty('no-convertible-macros', preludeFiles(), conflicts.size);
+
+  let selected = convertible;
+  let budgetDropped = 0;
+  if (buildMacroDefineFlags(convertible).join(' ').length > MAX_DEFINE_FLAGS_CHARS) {
+    // 超出保守长度上限：按“被多少个头文件的条件表达式使用”降序保留，而不是整体放弃。
+    // 这样宏很多的大工程仍能得到最常用的那部分上下文，其余留给 forcedIncludes/手动配置。
+    const ranked = [...convertible].sort((a, b) => {
+      const an = macroNameFromDefineLine(a) ?? '';
+      const bn = macroNameFromDefineLine(b) ?? '';
+      const diff = (needs.counts?.get(bn) ?? 0) - (needs.counts?.get(an) ?? 0);
+      return diff !== 0 ? diff : an.localeCompare(bn);
+    });
+    const kept: string[] = [];
+    let used = 0;
+    for (const line of ranked) {
+      const flag = buildMacroDefineFlags([line])[0];
+      const cost = flag.length + 1;
+      if (used + cost > MAX_DEFINE_FLAGS_CHARS) continue;
+      kept.push(line);
+      used += cost;
+    }
+    if (!kept.length) return empty('too-many-define-flags', preludeFiles(), conflicts.size);
+    // 恢复稳定顺序（selectContextMacros 已按名字排序），避免每次生成的 flags 次序抖动
+    const keptSet = new Set(kept);
+    selected = convertible.filter((line) => keptSet.has(line));
+    budgetDropped = convertible.length - selected.length;
+  }
+  const defines = buildMacroDefineFlags(selected);
+
+  const selectedNames = new Set<string>();
+  for (const line of selected) {
+    const name = macroNameFromDefineLine(line);
+    if (name) selectedNames.add(name);
+  }
+
+  // 先扫工程头文件（毫秒级）；只有缺失定义时才跑昂贵的 -dD，并复用缓存。
+  const definitionMap = scanMacroDefinitionsInHeaders(headerFiles, selectedNames);
+  if (definitionMap.size < selectedNames.size) {
+    const missing = new Set([...selectedNames].filter((name) => !definitionMap.has(name)));
+    for (const run of runs) {
+      if (!missing.size) break;
+      const defCmd = buildMacroDumpCommand(run.prelude.sample, run.compilerPath, run.language, run.prelude.file, 'dD');
+      if (!defCmd) continue;
+      let preludeStat: fs.Stats;
+      try {
+        preludeStat = fs.statSync(run.prelude.file);
+      } catch {
+        continue;
+      }
+      const key = `D:${run.commandSignature}:${pathKey(run.prelude.file)}:${preludeStat.mtimeMs}:${preludeStat.size}`;
+      const dump = cachedMacroDump(key, defCmd, run.prelude.sample.directory, true);
+      if (!dump) continue;
+      for (const [name, loc] of parseMacroDefinitionDump(dump, missing)) {
+        if (!definitionMap.has(name)) definitionMap.set(name, loc);
+        missing.delete(name);
+      }
+    }
+  }
+  const definitions = [...selectedNames]
+    .map((name) => definitionMap.get(name))
+    .filter((d): d is MacroDefinitionLocation => !!d);
+
+  return {
+    defines,
+    macroCount: defines.length,
+    preludes: preludeFiles(),
+    definitions,
+    conflicts: conflicts.size,
+    budgetDropped,
+  };
 }
 
 /** 多工程宏上下文：相同宏集合/flag 合并，不同且根目录重叠时安全跳过 */
@@ -506,19 +857,17 @@ function commonAncestorDir(dirs: string[]): string {
 export function buildHeaderContextVariants(
   bindings: HeaderContextBinding[],
 ): { variants: HeaderContextVariant[]; warning?: string } {
-  const valid = bindings.filter((b) => !!b.context.path);
+  const valid = bindings.filter((b) => b.context.defines.length > 0);
   if (!valid.length) return { variants: [] };
-  const groups = new Map<string, { path: string; flags: string[]; roots: string[] }>();
+  const groups = new Map<string, { flags: string[]; roots: string[] }>();
   for (const b of valid) {
-    const ctxPath = b.context.path as string;
     const flagsKey = JSON.stringify(b.flags);
-    const key = `${ctxPath}\u0000${flagsKey}`;
     const root = b.project.commonTopLevelPath || b.project.basePath;
-    const g = groups.get(key);
+    const g = groups.get(flagsKey);
     if (g) {
       if (!g.roots.some((r) => pathKey(r) === pathKey(root))) g.roots.push(root);
     } else {
-      groups.set(key, { path: ctxPath, flags: b.flags, roots: [root] });
+      groups.set(flagsKey, { flags: b.flags, roots: [root] });
     }
   }
   const all = [...groups.values()];
@@ -545,7 +894,7 @@ export function buildHeaderContextVariants(
     }))];
     const escaped = unique.map((r) => r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     const body = escaped.length === 1 ? escaped[0] : `(?:${escaped.join('|')})`;
-    return `${body}/.*\\.(h|hpp|hh|hxx|inl)$`;
+    return `${body}/.*\\.(${HEADER_PATH_MATCH_EXTENSIONS})$`;
   };
   const variants: HeaderContextVariant[] = [];
   if (all.length === 1) {

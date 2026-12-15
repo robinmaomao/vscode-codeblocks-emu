@@ -1,7 +1,7 @@
 # docs 目录索引
 
 > 文档导航、命名规范与维护约定。目录按用途分组，文件名统一使用 **英文 kebab-case**，正文保持中文；英文版以 `.en.md` 结尾。
-> 当前版本：**0.10.3**（Originium IDE for Code::Blocks）。
+> 当前版本：**0.10.4**（Originium IDE for Code::Blocks）。
 
 ## 目录结构
 
@@ -29,7 +29,7 @@ docs/
     coverage-matrix.md     覆盖矩阵（自动生成）
     performance-baseline.md 性能基准（自动生成）
     manual-acceptance.md   手工验收清单
-    test-report-0.10.3.md  当前版本测试报告
+    test-report-0.10.4.md  当前版本测试报告
     archive/               历史报告 / 审计 / E3（含 README 索引）
   release/                 逐版本发布说明
     00-index.md            版本索引与 Release 页面模板
@@ -67,7 +67,7 @@ docs/
 
 | 文档 | 用途 |
 |------|------|
-| [testing/test-report-0.10.3.md](./testing/test-report-0.10.3.md) | 当前版本测试报告（滚动更新） |
+| [testing/test-report-0.10.4.md](./testing/test-report-0.10.4.md) | 当前版本测试报告（滚动更新） |
 | [testing/strategy.md](./testing/strategy.md) | 分层测试体系（L-1…L5 + CI） |
 | [testing/coverage-matrix.md](./testing/coverage-matrix.md) | 命令/视图/设置/键位/语法/DAP 覆盖台账（自动生成） |
 | [testing/performance-baseline.md](./testing/performance-baseline.md) | 性能基准与趋势（自动生成） |
@@ -77,7 +77,7 @@ docs/
 ## 发布说明
 
 - 索引与发布流程：[release/00-index.md](./release/00-index.md)。
-- 当前版本：[release/0.10.3.md](./release/0.10.3.md)；GitHub 页面：[release/pages/0.10.3.md](./release/pages/0.10.3.md)。
+- 当前版本：[release/0.10.4.md](./release/0.10.4.md)；GitHub 页面：[release/pages/0.10.4.md](./release/pages/0.10.4.md)。
 - 历史 dev 说明合并归档：[release/archive/](./release/archive/)。
 - 更名：0.10.0 起产品名为 **Originium IDE for Code::Blocks**，扩展 ID `robinmaomao.originium-ide`，VSIX 前缀 `originium-ide-`；`codeblocks.*` 命名空间不变。
 
@@ -90,7 +90,7 @@ docs/
 
 ## 维护约定
 
-- **文档一致性**：`tests/contract/test-doc-consistency.js`（随 `npm run test:contract`）校验命令存在、相对链接有效、覆盖矩阵/性能基准计数与版本标记（D1–D5）。
+- **文档一致性**：`tests/contract/test-doc-consistency.js`（随 `npm run test:contract`）校验命令存在、相对链接有效、覆盖矩阵/性能基准计数、版本标记与敏感信息（D1–D6）。
 - **覆盖矩阵**：新增/调整用例后 `npm run coverage:matrix`，并与当版测试报告 §2 台账一致。
 - **性能基准**：构建链路变化后 `npm run perf:baseline`，再用 `npm run perf:report` 更新文档。
 - **视觉基线**：UI/WebView 变化后 `npm run visual:baseline`，随 PR 附基线 PNG。
@@ -98,7 +98,7 @@ docs/
 
 ## 敏感信息约定
 
-- 文档、注释、测试夹具中**禁止**出现真实个人目录（如 `E:\<私人目录>\...`）、内部项目/SDK 代号、个人机器名或硬件指纹。
-- 统一占位符：`D:\work\demo-workspace`、`[demo]project`、`SDK_DEMO_BOARD_TEST_20260101`、`D:\tools`、`demo workspace`。
+- 文档、**源码注释**、测试夹具中**禁止**出现真实个人目录（如 `D:\work\<真实目录>\...`）、内部项目/SDK 代号、真实工程文件名/宏名、个人机器名或硬件指纹。
+- 统一占位符：`D:\work\demo-workspace`、`[demo]project`、`SDK_DEMO_BOARD_TEST_20260101`、`D:\tools`、`demo workspace`；文件/宏示例用 `demo_main.h`、`demo_config.h`、`demo_unit.c`、`demo_app.c`、`FEATURE_X`。
 - 测试需要覆盖空格/方括号/盘符等语义时，用上述占位符构造，不要复制真实工程路径。
-- 提交前用 `git grep -n "\[内部\]"` 查内部标记；示例路径只使用上方占位符，出现真实盘符目录或机器名即需替换。
+- 提交前跑 `npm run test:contract`：`D6 敏感信息` 规则会扫描 `docs/**/*.md`、`README*.md`、`CHANGELOG.md`，命中即报「文件:行 + 命中词 + 应使用的占位符」；该规则同样有 `--self-test` 自证。

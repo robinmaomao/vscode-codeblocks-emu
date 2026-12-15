@@ -343,7 +343,7 @@ export async function buildProjectTarget(
   for (const t of project.buildTargets) {
     for (const f of t.files) projectFiles.add(f.absolutePath);
   }
-  // 链接期错误（`func_bt.c:(.text.f+0x2e): undefined reference`）的定位修正：
+  // 链接期错误（`demo_unit.c:(.text.demo_fn+0x2e): undefined reference`）的定位修正：
   // 文件按 basename 落回工程源码，行号从函数段名推出（否则 Problems / Build Log 都会打开不存在的路径）
   const diagnoseIndex = buildDiagnosticPathIndex([...projectFiles], project.basePath);
   const resolveDiagnostic = createDiagnosticResolver(diagnoseIndex, {

@@ -133,10 +133,10 @@
 | `codeblocks.clangd.buildLogDiagnostics` | string | `build` |  | Build Log 诊断来源：`build` = 构建引擎完整诊断；`clangd` = clangd 诊断（仅打开过的文件）。 |
 | `codeblocks.clangd.restartOnActiveProjectSwitch` | boolean | `true` |  | 切换活动工程且编译数据库实际变化时重启 clangd。 |
 | `codeblocks.clangd.refreshOnExternalChange` | boolean | `true` |  | 工作区 C/C++ 源/头文件被编辑器外改写时，发送一次 `textDocument/didSave` 让 clangd 重解析已打开文件（不写盘/不重启或重建索引；本地保存不重复触发）。 |
-| `codeblocks.clangd.restartOnConfigChange` | boolean | `true` |  | 生成的 clangd 用户配置实际变化，或工程 `.clangd` / 用户 `config.yaml` 被扩展之外编辑时重启 clangd，让已打开文件立即应用新配置（clangd 不监听配置文件；启动恢复期间仍跳过）；关闭后新配置在下次编辑/保存或手动重启后生效。 |
+| `codeblocks.clangd.restartOnConfigChange` | boolean | `true` |  | 生成的 clangd 用户配置实际变化，或工程 `.clangd` / 用户 `config.yaml` 被扩展之外编辑时重启 clangd，让已打开文件立即应用新配置（clangd 不监听配置文件；启动恢复期间仍跳过）；关闭后新配置在下次编辑/保存或手动重启后生效。例外：头文件宏 `-D` 参数变化属于编译语义变化，即使关闭此项也会重启以应用新宏环境。 |
 | `codeblocks.clangd.logExternalRefresh` | boolean | `false` |  | 窗口焦点兜底触发 clangd 重解析已打开文件时，是否在输出通道打印一行日志。默认关闭保持输出安静；只影响这条日志，不改变刷新行为。 |
 | `codeblocks.clangd.forcedIncludes` | array | `["global.h"]` |  | 分析头文件时强制预包含的基础头；按 include 搜索目录查找，存在则加 `-include`。 |
-| `codeblocks.clangd.headerMacroContext` | string | `auto` |  | 自动从源文件公共前置头推导头文件宏上下文：用真实编译器展开前置头，只注入头文件 `#if`/`#ifdef` 实际使用的宏（生成仅含 `#define` 的上下文头，不包含前置头，避免递归包含）。`auto` = 开启；`off` = 关闭，仅用 `forcedIncludes`。 |
+| `codeblocks.clangd.headerMacroContext` | string | `auto` |  | 自动从源文件公共前置头推导头文件宏上下文：用真实编译器展开前置头，只把头文件 `#if`/`#ifdef` 实际使用的宏以 `-D` 参数注入 header fallback（不再生成上下文头文件），并把宏的 Go to Definition 导航回原始定义头文件（只在 `#if`/`#ifdef`/`#ifndef`/`#elif` 条件行接管）。保存宏定义头文件后约 1–2 秒内生效（快路径：120ms 去抖 + 快照复用 + 立即重启）；宏定义文件可以是任意文件名/扩展名，工程外 SDK 头与改了 `#include` 的源文件同样触发。`auto` = 开启；`off` = 关闭，仅用 `forcedIncludes`。 |
 | `codeblocks.clangd.suppressedWarnings` | array | `["-Wunused-function","redefinition_different_typedef"]` |  | 写入 clangd `Diagnostics.Suppress` 的诊断抑制列表。 |
 | `codeblocks.clangd.suppressHeaderDiagnostics` | boolean | `true` |  | 头文件单独分析时压制全部诊断（`.c` 不受影响）。 |
 | `codeblocks.clangd.unusedIncludes` | string | `none` |  | 写入 `Diagnostics.UnusedIncludes`：`none` / `strict` / `omit`（omit = 不写该键）。 |

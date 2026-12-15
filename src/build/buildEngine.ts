@@ -64,7 +64,7 @@ export interface BuildOptions {
   /** 结构化诊断回调（Build Log 视图收集错误/警告） */
   onStructuredDiagnostic?: (d: StructuredDiagnostic) => void;
   /**
-   * 诊断位置修正（可选）：链接期错误常把 `func_bt.c:(.text.f+0x2e)` 当成文件名、或缺少行号，
+   * 诊断位置修正（可选）：链接期错误常把 `demo_unit.c:(.text.demo_fn+0x2e)` 当成文件名、或缺少行号，
    * 且相对路径按链接命令的 cwd 解析往往不存在。由调用方（扩展）注入工程文件索引来落到真实源码。
    * 返回 undefined = 不做修正（保持原行为）。
    */
