@@ -67,7 +67,7 @@ npm.cmd run compile
 npm.cmd run package
 
 # 安装（版本号以 package.json 为准）
-code --install-extension "originium-ide-0.10.5.vsix" --force
+code --install-extension "originium-ide-0.10.6.vsix" --force
 
 # 全量回归测试
 npm.cmd test
@@ -109,7 +109,7 @@ npm.cmd test
 ## 九、版本历史
 
 逐版本里程碑与发布说明见 [release/00-index.md](../release/00-index.md)，正式版汇总见 [CHANGELOG](../../CHANGELOG.md)。
-当前版本 **0.10.5**（pre/post-build 脚本失败即停 + 子进程 stdin 接空设备，不再卡在 `still running`；脚本输出送入与编译输出相同的诊断解析管线：error/warning 分级着色、Problems 与 Build Log 诊断可跳转、受 `maxReportedErrors` 预算约束、普通/上下文行不误报）。
+当前版本 **0.10.6**（clangd 头文件宏上下文在配置头触发 `#error` 时不再因编译器退出码非 0 被整体丢弃：`-E -dM`/`-dD` 只要 stdout 是有效转储即接受，配置头里的 `#error` 分支按真实宏值活跃并与真实编译一致；空输出的致命错误仍判失败）。
 
 ## Agent 控制（0.9.0 起）
 

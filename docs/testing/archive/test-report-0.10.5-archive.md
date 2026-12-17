@@ -1,8 +1,8 @@
 # 测试执行报告（0.10.5 · 滚动更新）
 
 > 生成时间：2026-12-17 ｜ 执行环境：Windows 11 x64 ｜ Node v24.22.3 ｜ w64devkit GCC 16.2 / GDB 18.1
-> 方案见 [测试方案](./strategy.md)；覆盖台账见 [测试覆盖矩阵](./coverage-matrix.md)；性能数据见 [性能基准](./performance-baseline.md)。
-> 本版发布说明见 [release/0.10.5.md](../release/0.10.5.md)；上一版报告见 [0.10.4 测试报告（归档）](./archive/test-report-0.10.4-archive.md)。
+> 方案见 [测试方案](../strategy.md)；覆盖台账见 [测试覆盖矩阵](../coverage-matrix.md)；性能数据见 [性能基准](../performance-baseline.md)。
+> 本版发布说明见 [release/0.10.5.md](../../release/0.10.5.md)；上一版报告见 [0.10.4 测试报告（归档）](./test-report-0.10.4-archive.md)。
 
 ## 1. 分层结果
 

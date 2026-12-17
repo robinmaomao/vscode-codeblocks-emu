@@ -1,7 +1,7 @@
 # Originium IDE for Code::Blocks — Usage Guide
 
 > Language: **English** ｜ [中文](./usage.md)
-> Version: 0.10.5 ｜ Native port of Code::Blocks core features to VS Code, driving GCC / GDB directly, **without** `tasks.json` / `launch.json`.
+> Version: 0.10.6 ｜ Native port of Code::Blocks core features to VS Code, driving GCC / GDB directly, **without** `tasks.json` / `launch.json`.
 
 ---
 
@@ -50,7 +50,7 @@ Originium IDE for Code::Blocks is a "mini IDE kernel": it parses `.cbp` / `.work
 ### 2.1 Install from VSIX
 
 ```powershell
-code --install-extension originium-ide-0.10.5.vsix --force
+code --install-extension originium-ide-0.10.6.vsix --force
 ```
 
 ### 2.2 Build from source
@@ -58,7 +58,7 @@ code --install-extension originium-ide-0.10.5.vsix --force
 ```powershell
 npm install
 npm run package
-code --install-extension originium-ide-0.10.5.vsix --force
+code --install-extension originium-ide-0.10.6.vsix --force
 ```
 
 > `npm run package` = `vsce package` (before packaging, the `vscode:prepublish` hook runs `tsc` compilation (`dist/`, for local testing) + the **esbuild single-file bundle** (`bundle/extension.js`, the release entry));
@@ -438,7 +438,7 @@ When a project is opened, the extension generates the clangd assets **outside th
 - **Build Log view**: the source is decided by the `codeblocks.clangd.buildLogDiagnostics` setting:
   - `build` (default): the build engine's full diagnostics, covering every compiled file;
   - `clangd`: clangd diagnostics (only files that have been opened; may be incomplete/stale after a build).
-- **Header completion/navigation**: fallback compile flags (`-I`, `-isystem`, `--target`) are injected automatically for headers, and a **header macro context** is derived from the project's real source preludes (e.g. `demo_main.h`): the project compiler expands the macro environment, and only macros used by header `#if`/`#ifdef` directives are injected as `-D` flags (no generated or included context header, so recursion is avoided). Macros from a configuration header such as `demo_config.h` therefore take part in header `#if` / inactive-region evaluation even when the header is opened standalone; Go to Definition on these macros goes back to the original defining header instead of the extension cache (only `#if`/`#ifdef`/`#ifndef`/`#elif` condition lines are handled, so same-named variables/parameters/members stay with clangd). If no common prelude is found or expansion fails, behavior falls back safely and `forcedIncludes` still provides type context. Set `codeblocks.clangd.headerMacroContext = off` to disable this auto derivation.
+- **Header completion/navigation**: fallback compile flags (`-I`, `-isystem`, `--target`) are injected automatically for headers, and a **header macro context** is derived from the project's real source preludes (e.g. `demo_main.h`): the project compiler expands the macro environment, and only macros used by header `#if`/`#ifdef` directives are injected as `-D` flags (no generated or included context header, so recursion is avoided). Macros from a configuration header such as `demo_config.h` therefore take part in header `#if` / inactive-region evaluation even when the header is opened standalone; Go to Definition on these macros goes back to the original defining header instead of the extension cache (only `#if`/`#ifdef`/`#ifndef`/`#elif` condition lines are handled, so same-named variables/parameters/members stay with clangd). If no common prelude is found or expansion fails, behavior falls back safely and `forcedIncludes` still provides type context. When a configuration header trips `#error`, the compiler's `-E -dM`/`-dD` exit code is non-zero but its stdout still carries the complete macro table / line markers, so the macros are injected as usual (empty stdout such as a missing header still falls back). Set `codeblocks.clangd.headerMacroContext = off` to disable this auto derivation.
 - **Macro edits apply immediately**: after saving a macro-relevant file, the extension recomputes the macro context and restarts clangd as needed within about 1–2 seconds. The decision is independent of file name or extension: tracked macro-defining files (including `.def`, extensionless files and SDK headers outside the project) use a 120 ms debounce, while other macro-relevant files (project headers, files under project/SDK include directories, sources whose `#include` changed) use 250 ms. Both take the fast path (reusing the compile commands) whenever the snapshot is still valid, and only fall back to full generation when the snapshot is stale or a build is running. Macro analysis is cached per session: editing a macro-defining header re-runs the compiler `-dM` once, while editing `.c` sources still hits the cache.
 - **Unused header hints**: off by default (the fragment writes `Diagnostics.UnusedIncludes: None`); set it to `strict` to let clangd report unused `#include`s, or to `omit` to leave the key out and defer to the clangd default (`strict` in clangd 17+) or your own configuration.
 - **Completion does not insert headers automatically**: `Completion.HeaderInsertion: Never` by default — the clangd default `IWYU` inserts the `#include` owning the symbol when a completion is accepted (embedded/bare-metal projects often have no matching standard header to insert), so the extension disables that behavior by default; the `codeblocks.clangd.headerInsertion` setting switches back to `iwyu` or to `omit` (do not write the key, leave it to your own configuration).

@@ -49,6 +49,7 @@
 | [0.10.3.md](./0.10.3.md) | 修复版：`.cbp` / `.workspace` 写入规范化（TinyXML 转义、结构扫描器定点改写、canonical 对齐 `ExportTargetAsProject`、Unit 排序、未知节点保留、原编码/BOM 保持） |
 | [0.10.4.md](./0.10.4.md) | 修复版：clangd 头文件宏上下文改为 `-D` 注入、宏定义导航回原始头文件、保存/外部修改实时刷新、旧 context 文件清理 |
 | [0.10.5.md](./0.10.5.md) | 修复版：pre/post-build 脚本失败即停、stdin 接空设备不再卡在「仍在运行」，脚本输出进入统一诊断解析管线（Build Log / Problems 可跳转） |
+| [0.10.6.md](./0.10.6.md) | 修复版：clangd 头文件宏上下文不再因配置头 `#error` 导致编译器退出码非 0 被整体丢弃（`-E -dM`/`-dD` 只要 stdout 是有效转储即接受） |
 
 ## 分支预发布版本（branch prerelease）
 

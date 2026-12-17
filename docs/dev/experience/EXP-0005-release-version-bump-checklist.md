@@ -51,4 +51,4 @@ tags: [release, version-bump, docs-consistency, coverage-matrix, ci, marketplace
 
 ## 相关
 
-- [0.10.5 发布说明](../../release/0.10.5.md) · [发布页](../../release/pages/0.10.5.md) · [release 索引](../../release/00-index.md) · [测试报告 0.10.5](../../testing/test-report-0.10.5.md)
+- [0.10.5 发布说明](../../release/0.10.5.md) · [发布页](../../release/pages/0.10.5.md) · [release 索引](../../release/00-index.md) · [测试报告 0.10.5（归档）](../../testing/archive/test-report-0.10.5-archive.md)

@@ -295,6 +295,102 @@ if (!gcc) {
   check('无公共前置头：跳过且不生成 -D', result.defines.length === 0 && result.reason === 'no-common-prelude', result);
 }
 
+// ---------- 7b) 配置头触发 #error：编译器退出码非 0 但转储完整，-dM / -dD 仍须可用 ----------
+if (gcc) {
+  mod.resetHeaderMacroContextCaches();
+  {
+    const proj = path.join(tmp, 'p2-err');
+    const inc = path.join(proj, 'include');
+    fs.mkdirSync(inc, { recursive: true });
+    const errConfig = [
+      '#ifndef ERR_CONFIG_H',
+      '#define ERR_CONFIG_H',
+      '#define ERR_SMIC_EN 0',
+      '#define ERR_DMIC_EN 0',
+      '#define ERR_SMIC_ALGO 1',
+      '#define ERR_DMIC_ALGO 1',
+      '#if (ERR_SMIC_ALGO || ERR_DMIC_ALGO)',
+      '#undef ERR_SMIC_EN',
+      '#define ERR_SMIC_EN 1',
+      '#endif',
+      '#if ERR_DMIC_ALGO',
+      '#undef ERR_DMIC_EN',
+      '#define ERR_DMIC_EN 1',
+      '#endif',
+      '#if (ERR_SMIC_EN + ERR_DMIC_EN) > 1',
+      '#error "demo config conflict"',
+      '#endif',
+      '#endif',
+    ].join('\n') + '\n';
+    fs.writeFileSync(path.join(proj, 'err_config.h'), errConfig);
+    fs.writeFileSync(path.join(inc, 'prelude.h'), '#include "err_config.h"\n');
+    fs.writeFileSync(path.join(proj, 'module.h'), [
+      '#ifndef MODULE_ERR_H',
+      '#define MODULE_ERR_H',
+      '#if ERR_SMIC_EN',
+      'int smic_branch;',
+      '#endif',
+      '#if ERR_DMIC_EN',
+      'int dmic_branch;',
+      '#endif',
+      '#if (ERR_SMIC_EN + ERR_DMIC_EN) > 1',
+      'int conflict_branch;',
+      '#endif',
+      '#endif',
+    ].join('\n') + '\n');
+    fs.writeFileSync(path.join(proj, 'main.c'), '#include "prelude.h"\nint main(void) { return 0; }\n');
+    const project = {
+      basePath: proj,
+      commonTopLevelPath: proj,
+      // 注意：err_config.h 不在工程头列表里 ⇒ 定义位置必须走 -dD 才能解析
+      files: [{ absolutePath: path.join(proj, 'module.h'), relativeFilename: 'module.h' }],
+    };
+    const entry = {
+      directory: proj,
+      file: path.join(proj, 'main.c'),
+      command: `"${gcc}" -I "${proj}" -I "${inc}" -c "${path.join(proj, 'main.c')}" -o "${path.join(proj, 'main.o')}"`,
+    };
+    const dumpProbe = spawnSync(gcc, ['-E', '-dM', '-I', proj, '-I', inc, '-include', path.join(inc, 'prelude.h'), '-x', 'c', '-'], { cwd: proj, encoding: 'utf-8' });
+    check('真实 gcc：存在 #error 时 -E -dM 退出码非 0 但 stdout 仍有宏表', dumpProbe.status !== 0 && /^#define ERR_SMIC_EN\b/m.test(dumpProbe.stdout || ''), { status: dumpProbe.status, hasDefine: /^#define ERR_SMIC_EN\b/m.test(dumpProbe.stdout || '') });
+
+    const result = mod.createProjectHeaderMacroContext({
+      project, rawEntries: [entry], includeDirs: [proj, inc], cacheDir: path.join(tmp, 'cache-err'), compilerC: gcc,
+    });
+    check('真实 gcc #error：不因退出码丢弃宏上下文（reason 为空）', result.reason === undefined, result.reason);
+    check('真实 gcc #error：仍生成 -D 且取到出错配置的真实值', result.defines.includes('-DERR_SMIC_EN=1') && result.defines.includes('-DERR_DMIC_EN=1'), result.defines);
+    check('真实 gcc #error：不注入 include guard', !result.defines.some((d) => d.includes('ERR_CONFIG_H') || d.includes('MODULE_ERR_H')), result.defines);
+    const smicDef = result.definitions.find((d) => d.name === 'ERR_SMIC_EN');
+    const dmicDef = result.definitions.find((d) => d.name === 'ERR_DMIC_EN');
+    check('真实 gcc #error：-dD 仍解析出宏定义位置（最终 #define 行）', smicDef && dmicDef && smicDef.file.endsWith('err_config.h') && dmicDef.file.endsWith('err_config.h') && smicDef.line === 9 && dmicDef.line === 13, result.definitions);
+    const pre = spawnSync(gcc, ['-E', '-P', '-x', 'c', ...result.defines, path.join(proj, 'module.h')], { encoding: 'utf-8' });
+    check('真实 gcc #error：注入 -D 后条件分支与真实编译一致', pre.status === 0 && /\bsmic_branch\b/.test(pre.stdout || '') && /\bdmic_branch\b/.test(pre.stdout || '') && /\bconflict_branch\b/.test(pre.stdout || ''), pre.stdout ? pre.stdout.slice(0, 200) : pre.stderr);
+  }
+  // 负例：前置头缺文件属于致命错误（stdout 为空）⇒ 仍判 preprocessor-failed，不产生假宏
+  {
+    const proj = path.join(tmp, 'p2-missing');
+    const inc = path.join(proj, 'include');
+    fs.mkdirSync(inc, { recursive: true });
+    fs.writeFileSync(path.join(inc, 'prelude.h'), '#include "demo_missing_header_xyz.h"\n');
+    fs.writeFileSync(path.join(proj, 'module.h'), '#if SOME_FEATURE\nint some_branch;\n#endif\n');
+    fs.writeFileSync(path.join(proj, 'main.c'), '#include "prelude.h"\nint main(void) { return 0; }\n');
+    const project = {
+      basePath: proj,
+      commonTopLevelPath: proj,
+      files: [{ absolutePath: path.join(proj, 'module.h'), relativeFilename: 'module.h' }],
+    };
+    const entry = {
+      directory: proj,
+      file: path.join(proj, 'main.c'),
+      command: `"${gcc}" -I "${proj}" -I "${inc}" -c "${path.join(proj, 'main.c')}" -o "${path.join(proj, 'main.o')}"`,
+    };
+    const result = mod.createProjectHeaderMacroContext({
+      project, rawEntries: [entry], includeDirs: [proj, inc], cacheDir: path.join(tmp, 'cache-missing'), compilerC: gcc,
+    });
+    check('真实 gcc 缺头文件：仍判 preprocessor-failed 且不生成 -D', result.defines.length === 0 && result.reason === 'preprocessor-failed', { reason: result.reason, defines: result.defines });
+  }
+  mod.resetHeaderMacroContextCaches();
+}
+
 // ---------- 8) 泛用性：任意扩展名定义文件 / 外部定义文件失效 / 源文件 include 变化 / -D 预算 ----------
 if (gcc) {
   // 8a) 宏定义在非头文件扩展名的 .def 里（-dD 才能定位）

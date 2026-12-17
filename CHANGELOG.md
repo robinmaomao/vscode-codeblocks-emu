@@ -3,6 +3,18 @@
 本文件记录**正式版**里程碑；近期 dev 迭代的逐轮发布说明见 [`docs/release/`](./docs/release/)（`0.8.xx-dev.md`），
 `0.8.76`–`0.8.128` 的 dev 说明已合并归档到 [`docs/release/archive/`](./docs/release/archive/)；版本号与维护约定见 [`docs/release/00-index.md`](./docs/release/00-index.md)。
 
+## 0.10.6 — 2026-12-17
+
+> 修复版：clangd 头文件宏上下文在配置头触发 `#error` 时不再被整体丢弃（`-E -dM`/`-dD` 退出码非 0 但 stdout 完整仍接受）。
+
+- **修复（头文件宏上下文 `preprocessor-failed`）**：单独打开配置头时 clangd 的头文件回退片段里没有任何 `-D` 宏（`createProjectHeaderMacroContext` 返回 `macroCount: 0, reason: "preprocessor-failed"`），导致 `config.h` 把算法开关置 1 后配置文件头里的 `#if (A + B) > 1` / `#error` 分支被 clangd 判为未激活（灰显），与真实编译的报错不一致。根因是 `src/tools/clangdHeaderContext.ts` 的 `runMacroDump` 把「退出码非 0」一律视为失败，而 GCC/Clang 的 `-E -dM` / `-E -dD` 在 `#error` 时仍把完整宏表/行标记写到 stdout。
+- **修复方式**：新增 `definitionMode` 参数；启动失败、被信号终止、`status` 非数字或 stdout 为空仍判失败（缺头文件等致命错误 stdout 为空）；退出码非 0 时只有 stdout 确为有效转储才接受——`-dM` 需含 `#define <NAME>` 行，`-dD` 需含 `# <line> "<file>"` 行标记。`cachedMacroDump` 透传 `definitionMode`；缓存键与失效逻辑不变。
+- **效果**：配置头触发 `#error` 的工程仍能生成完整的 `-D` 宏上下文与宏定义导航（真实工程复核 251 个 `-D`、约 5.8 KB、251 个定义、0 冲突 0 丢弃），clangd 的头文件活跃分支与真实编译器一致，并按真实宏值报出 `#error` 诊断；不影响正常工程。
+- **测试**：`test-clangd-header-macro-context` 新增真实 GCC `#error` 用例（非 0 退出但 stdout 有宏表、生成 `-D` 取到最终值、`-dD` 定义行号正确、注入后分支一致）与缺头文件负例（仍 `preprocessor-failed`），61 → 68 断言。
+- **文档**：新增本版发布说明/发布页/测试报告；同步版本标记与 `docs/dev/experience/EXP-0006`（经验卡）。
+- **未改变**：命令 **142** / 设置 **100** / 视图 6 / 键位 34；`codeblocks.clangd.suppressHeaderDiagnostics` 等 clangd 设置语义不变。
+- 验证：契约 **3/3**（44 + 7 + 803）、无头 **TOTAL=247 / FAIL=0 / SKIP=1**、clangd 定向 13/13、e2e 构建 **48** 断言、打包冒烟 **17** 断言。
+
 ## 0.10.5 — 2026-12-17
 
 > 修复版：pre/post-build 脚本失败即停、stdin 接空设备不再卡在「仍在运行」，脚本输出进入统一诊断解析管线（Build Log / Problems 可跳转）。

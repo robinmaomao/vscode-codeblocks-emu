@@ -2,7 +2,7 @@
 
 > 语言：**中文** ｜ [English](./usage.en.md)
 >
-> 版本：0.10.5 ｜ 本扩展为 Code::Blocks 核心功能的原生移植，直接驱动 GCC / GDB，**不依赖** `tasks.json` / `launch.json`。
+> 版本：0.10.6 ｜ 本扩展为 Code::Blocks 核心功能的原生移植，直接驱动 GCC / GDB，**不依赖** `tasks.json` / `launch.json`。
 
 ---
 
@@ -51,7 +51,7 @@ Originium IDE for Code::Blocks 是一个「迷你 IDE 内核」：直接解析 `
 ### 2.1 从 VSIX 安装
 
 ```powershell
-code --install-extension originium-ide-0.10.5.vsix --force
+code --install-extension originium-ide-0.10.6.vsix --force
 ```
 
 ### 2.2 从源码构建
@@ -59,7 +59,7 @@ code --install-extension originium-ide-0.10.5.vsix --force
 ```powershell
 npm install
 npm run package
-code --install-extension originium-ide-0.10.5.vsix --force
+code --install-extension originium-ide-0.10.6.vsix --force
 ```
 
 > `npm run package` = `vsce package`（打包前自动执行 `vscode:prepublish` 钩子 = `tsc` 编译（`dist/`，本地测试用）+ **esbuild 单文件打包**（`bundle/extension.js`，发布入口））；
@@ -439,7 +439,7 @@ code --extensionDevelopmentPath="." --disable-extensions --new-window
 - **Build Log 视图**：来源由设置 `codeblocks.clangd.buildLogDiagnostics` 决定：
   - `build`（默认）：构建引擎的完整诊断，覆盖所有编译文件；
   - `clangd`：clangd 诊断（仅打开过的文件，构建后可能不完整/滞后）。
-- **头文件补全/跳转**：自动为头文件注入回退编译 flag（`-I`、`-isystem`、`--target`），并自动推导**头文件宏上下文**：从本工程真实源文件的公共前置头（如 `demo_main.h`）出发，用工程编译器展开宏，只把头文件 `#if`/`#ifdef` 实际使用的宏以 `-D` 参数注入（不再生成/包含上下文头，避免递归包含）。因此 `demo_config.h` 这类配置头里的功能宏在单独打开的头文件里也能正确参与 `#if` / inactive regions 判定；对这些宏执行 Go to Definition 会回到 `config.h` 等原始定义位置，而不是扩展缓存目录（只在 `#if`/`#ifdef`/`#ifndef`/`#elif` 条件行接管，同名变量/形参/成员仍由 clangd 处理）。找不到公共前置头或展开失败时自动回退，不影响 `forcedIncludes` 的类型上下文。设置 `codeblocks.clangd.headerMacroContext = off` 可关闭该自动推导。
+- **头文件补全/跳转**：自动为头文件注入回退编译 flag（`-I`、`-isystem`、`--target`），并自动推导**头文件宏上下文**：从本工程真实源文件的公共前置头（如 `demo_main.h`）出发，用工程编译器展开宏，只把头文件 `#if`/`#ifdef` 实际使用的宏以 `-D` 参数注入（不再生成/包含上下文头，避免递归包含）。因此 `demo_config.h` 这类配置头里的功能宏在单独打开的头文件里也能正确参与 `#if` / inactive regions 判定；对这些宏执行 Go to Definition 会回到 `config.h` 等原始定义位置，而不是扩展缓存目录（只在 `#if`/`#ifdef`/`#ifndef`/`#elif` 条件行接管，同名变量/形参/成员仍由 clangd 处理）。找不到公共前置头或展开失败时自动回退，不影响 `forcedIncludes` 的类型上下文；配置头触发 `#error` 时编译器 `-E -dM`/`-dD` 的退出码虽非 0，只要 stdout 仍输出了完整宏表/行标记就照常注入（缺头文件等空输出仍回退）。设置 `codeblocks.clangd.headerMacroContext = off` 可关闭该自动推导。
 - **宏修改即时生效**：保存宏相关文件后，扩展在约 1–2 秒内重算宏上下文并按需重启 clangd。判定与文件名/扩展名无关：已跟踪的宏定义文件（含 `.def`/无扩展名/工程外 SDK 文件）120ms 去抖，其它宏相关文件（工程头、工程/SDK include 目录下的文件、改了 `#include` 的源文件）250ms 去抖；两者在快照有效时都走快应用（复用编译命令），只有快照失效/构建中才回退全量。宏分析带会话级缓存：改宏定义头只重跑一次编译器 `-dM`，改 `.c` 源文件仍命中缓存。
 - **未使用头文件提示**：默认关闭（片段写入 `Diagnostics.UnusedIncludes: None`）；改为 `strict` 可让 clangd 提示未使用的 `#include`，设为 `omit` 则该键不写入、交给 clangd 默认值（clangd 17+ 为 `strict`）或你自己的配置。
 - **补全不自动插入头文件**：默认 `Completion.HeaderInsertion: Never` —— clangd 默认 `IWYU` 会在接受补全时自动插入符号所属的 `#include`（嵌入式/裸机工程常无对应标准头可插），扩展默认关闭该行为；设置 `codeblocks.clangd.headerInsertion` 可切回 `iwyu` 或 `omit`（不写该键，交给你自己的配置）。

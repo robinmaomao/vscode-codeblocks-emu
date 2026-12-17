@@ -554,7 +554,7 @@ export function buildMacroDumpCommand(
   return { program: compilerPath, args };
 }
 
-function runMacroDump(cmd: MacroDumpCommand, cwd: string): string | undefined {
+function runMacroDump(cmd: MacroDumpCommand, cwd: string, definitionMode = false): string | undefined {
   let r: ReturnType<typeof spawnSync>;
   try {
     r = spawnSync(cmd.program, cmd.args, {
@@ -567,7 +567,16 @@ function runMacroDump(cmd: MacroDumpCommand, cwd: string): string | undefined {
   } catch {
     return undefined;
   }
-  if (r.status !== 0 || typeof r.stdout !== 'string' || !r.stdout.trim()) return undefined;
+  if (r.error || r.signal || typeof r.status !== 'number' || typeof r.stdout !== 'string' || !r.stdout.trim()) return undefined;
+  if (r.status !== 0) {
+    // GCC/Clang 在配置头触发 #error（或 -Werror 把警告升级为错误）时退出码非 0，但 -E -dM/-dD
+    // 仍会把完整宏表/行标记与 #define 写到 stdout。只有 stdout 确实像可用转储才接受；
+    // 致命错误（缺头文件、非法参数等）stdout 为空，保持返回 undefined。
+    const usable = definitionMode
+      ? /^#\s+\d+\s+"/m.test(r.stdout)
+      : /^#define\s+[A-Za-z_][A-Za-z0-9_]*\b/m.test(r.stdout);
+    if (!usable) return undefined;
+  }
   return r.stdout;
 }
 
@@ -672,7 +681,7 @@ function cachedMacroDump(key: string, cmd: MacroDumpCommand, cwd: string, defini
   if (macroDumpCache.has(key)) return macroDumpCache.get(key)?.dump;
   if (definitionMode) compilerDefinitionDumpCalls++;
   else compilerDumpCalls++;
-  const dump = runMacroDump(cmd, cwd);
+  const dump = runMacroDump(cmd, cwd, definitionMode);
   macroDumpCache.set(key, { key, dump });
   trimCache(macroDumpCache);
   return dump;
