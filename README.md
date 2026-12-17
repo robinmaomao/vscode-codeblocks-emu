@@ -150,7 +150,7 @@ code --install-extension originium-ide-0.10.5.vsix --force
 
 ### 开发调试
 
-开发环境（Node 24 LTS、w64devkit/gcc/gdb、依赖安装与分层测试）见 [docs/dev/setup.md](./docs/dev/setup.md)。
+开发环境（Node 24 LTS、w64devkit/gcc/gdb、依赖安装与分层测试）见 [docs/dev/setup.md](./docs/dev/setup.md)；AI 辅助开发工作流（指令 / Skills / Prompts / Agents / Hooks）与每轮经验自动沉淀见 [docs/dev/ai-workflow.md](./docs/dev/ai-workflow.md) 与 [docs/dev/experience/README.md](./docs/dev/experience/README.md)。
 
 ```powershell
 npm ci

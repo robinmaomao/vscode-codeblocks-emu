@@ -147,7 +147,7 @@ code --install-extension originium-ide-0.10.5.vsix --force
 
 ### Development and debugging
 
-See [docs/dev/setup.en.md](./docs/dev/setup.en.md) for the development environment (Node 24 LTS, w64devkit/gcc/gdb, dependency installation, and layered tests).
+See [docs/dev/setup.en.md](./docs/dev/setup.en.md) for the development environment (Node 24 LTS, w64devkit/gcc/gdb, dependency installation, and layered tests); for the AI-assisted development workflow (instructions / skills / prompts / agents / hooks) and the per-round experience base, see [docs/dev/ai-workflow.md](./docs/dev/ai-workflow.md) and [docs/dev/experience/README.md](./docs/dev/experience/README.md).
 
 ```powershell
 npm ci

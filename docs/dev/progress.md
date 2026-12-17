@@ -80,6 +80,20 @@ npm.cmd test
 - 新增脚本遵循既有约定（命名自发现、`N pass, M fail` 摘要、退出码门控）；调试/审计临时脚本统一放 `.cb-tools/`（已 gitignore）。
 - 改 WebView 面板后必跑三件套：`test-html-syntax.js` + `test-webview-panels.js` + `test-i18n-webview.js`。
 
+## 七之二、AI 辅助开发与经验沉淀（工作区级，不改变扩展运行时）
+
+- 全貌：[ai-workflow.md](./ai-workflow.md)；经验库：[experience/README.md](./experience/README.md)（索引 [experience/INDEX.md](./experience/INDEX.md)）。
+- 常驻指令 `.github/copilot-instructions.md`；路径级 `.github/instructions/*.instructions.md`（build-engine / clangd-tools / docs-release / tests-ci / agent-api）；Skills `.github/skills/{experience-capture,cb-porting,root-cause-triage,release-workflow}`；Prompts `/retro`、`/release`、`/triage-ci`、`/port-cb`；Agents `code-review`、`test-triage`、`experience-curator`。
+- 自动化 hooks：`.github/hooks/ai-experience.json`（`sessionStart` 注入近期经验；`userPromptSubmitted` 记基线；`agentStop` 归档到本机 `.cb-tools/ai-sessions/` 并在「有业务改动但 `EXP-*.md` 未新增/修改或校验未通过」时 `decision=block` 强制补写；`stop_hook_active` 放行、同轮最多阻断 2 次、异常永远放行）。
+- 每轮收口命令：
+  ```powershell
+  npm.cmd run ai:experience -- new <slug> --title "一句话标题" --category build --tags a,b
+  npm.cmd run ai:experience -- index
+  npm.cmd run ai:experience -- check
+  npm.cmd run ai:experience -- skip --reason "本轮无需沉淀的原因"
+  ```
+- 契约：`tests/test-ai-experience.js`（`node tests/run-all.js --group unit --filter ai-experience`）；经验库同受 D4（链接）/ D6（隐私）约束。
+
 ## 八、关键踩坑记录（务必遵守）
 
 1. **TS 模板字符串内嵌 JS 的转义**：在 `buildHtml()` 的反引号模板里写前端 JS 时，JS 里的 `'\n'` 必须写成 `'\\n'`（双重转义），否则 TS 会把它解释成真实换行导致前端 script 语法错误、面板空白。改 WebView 后必跑 `tests/test-webview-panels.js` 与 `tests/test-i18n-webview.js`（后者会编译中英两态的真实内联脚本——英文译文里的撇号曾截断字符串导致整段脚本失效）。

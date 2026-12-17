@@ -3116,6 +3116,8 @@
     ]
   },
   "scripts": {
+    "ai:experience": "node tools/ai/experience.js",
+    "ai:experience:check": "node tools/ai/experience.js check",
     "compile": "tsc -p ./",
     "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --sourcemap --outfile=bundle/extension.js --log-level=warning",
     "bundle:search": "esbuild src/search/textSearchWorker.ts --bundle --platform=node --format=cjs --sourcemap --outfile=bundle/search-worker.js --log-level=warning",

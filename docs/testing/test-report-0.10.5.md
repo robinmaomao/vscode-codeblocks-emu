@@ -9,7 +9,7 @@
 | 层 | 命令 | 本轮结果 | 说明 |
 |----|------|----------|------|
 | L-1 契约 | `npm run test:contract` | **3/3** | 契约 44 项 + 文档一致性 7 项 + 设置契约 803 断言 |
-| 无头层（unit） | `npm test` | **TOTAL=246 FAIL=0 SKIP=1** | SKIP=`tests/test-writer.js`（手工工具）；新增 `test-script-output-diagnostics` |
+| 无头层（unit） | `npm test` | **TOTAL=247 FAIL=0 SKIP=1** | SKIP=`tests/test-writer.js`（手工工具）；新增 `test-script-output-diagnostics`、`test-ai-experience` |
 | L5 打包 | `npm run test:pack` | **1/1（17 断言）** | VSIX 0.10.5 内容清单 / 打包 / 隔离安装与卸载 |
 | L1 端到端 | `npm run test:e2e -- --filter e2e-build` | **48 pass / 0 fail** | 构建链路定向回归（含脚本输出流式与缩进断言） |
 | L3 真实工程 E2E | CI `e2e` 作业 | 随 CI 运行 | 依赖 runner 上的 MinGW 工具链；缺失时自动跳过 |
@@ -34,6 +34,7 @@
 | `test-script-runner-exit` | **72 pass** | 新增第 14 节：失败即停（第一条非 0 后第二条不执行）；`pause` / `read x` 立即 EOF 返回（< 3s）且无后台残留。第 15 节：`onOutputLine` 收到未缩进原始行、`onLog` 保留 `[script i-N]` 命令行头且不重复缩进行；缺省时旧行为（缩进两空格）保留 |
 | `test-build-*` / `test-e2e-build` | 11 文件全过 / 48 pass | 构建引擎抽取 `processOutputLine` 后编译/链接输出的严重级别、Problems、Build Log 结构化诊断无回归；脚本输出流式缩进与命令头断言保持 |
 | `test-doc-consistency` | **7 pass** | D1–D6 随版本标记、链接、覆盖台账同步更新；本版文档无敏感标识 |
+| `test-ai-experience` | **47 pass** | 工作区级 AI 开发工作流：`tools/ai/experience.js` CLI（new/index/check/skip/status、占位符/隐私/坏链接/INDEX 漂移/ID 断号）、三个 Agent hooks（`sessionStart` 注入、`userPromptSubmitted` 基线、`agentStop` 阻断/放行/skip/disabled/no-baseline/max-blocks/blocked-invalid/transcript 归档）、`.github/**` 配置守卫 |
 
 ## 4. 真实工具链验证
 

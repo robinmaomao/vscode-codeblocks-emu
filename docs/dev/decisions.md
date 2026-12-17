@@ -1,7 +1,7 @@
 # 遗留问题决策清单
 
 > 汇总历次核查报告的待确认项与处置结论；已实施项保留编号便于追溯。
-> 整理：2026-09-30（基线 0.8.119-dev）｜ 最近复核：2026-12-17（0.10.5，构建脚本失败即停 + 脚本输出诊断解析后）。
+> 整理：2026-09-30（基线 0.8.119-dev）｜ 最近复核：2026-12-17（0.10.5，构建脚本失败即停 + 脚本输出诊断解析；新增工作区级 AI 开发体系 D-29）。
 > 状态约定：`☐ 待确认` ｜ `◐ 已确认待实施` ｜ `✔ 已实施` ｜ `✖ 不实施` ｜ `▣ 记录`（维持现状，无需动作）。
 > 功能级待办（A–E 组）见 [未实现功能待办](./backlog.md)；逐版本明细见 [release/](../release/)。
 
@@ -86,6 +86,7 @@
 | D-26 | 宏上下文通过 `-include context-*.h` 注入，clangd 把宏定义位置归到缓存文件，Go to Definition 跳到扩展目录 | 改为 `-DNAME=value` 注入（空宏 `-DNAME=`）；`-E -dD` 提取原始定义位置，`clangdMacroNavigation` 索引 + `DefinitionProvider` 导航回原头文件；保存/外部 watcher 重算，flags 变化才重启 clangd，仅行号变化只更新索引；关闭设置时清理旧 context 文件与索引 | ✔ 当前开发版 |
 | D-27 | 修改宏定义头（如 `demo_config.h`）里的 `#define` 后要等 1.5s 合并 + 5s 最小间隔 + 整库重生成（数百 ms 编译命令收集）才生效，反馈明显偏慢 | 生成拆成「快照（收集编译命令 + 写 DB）」与「应用（宏上下文 + clangd 配置 + 重启）」；宏定义文件保存走快路径：120ms 去抖、复用快照、200ms 立即重启（minInterval 0）、客户端稳定 > 3s 时跳过 2s 稳定期；应用层单飞 + 尾随合并。宏分析加会话级缓存（前置头、逐文件条件宏、`-dD`、头文件 `#define` 位置），`-dM` 缓存键纳入工程头文件 + 已跟踪定义文件的 mtime/size（改宏定义头立即失效，改 `.c` 仍命中）；`-dD` 改为「先扫工程头文件，缺失才调用编译器」 | ✔ 当前开发版 |
 | D-28 | D-27 的触发面绑定「工程内 + C 头文件扩展名 + 已是已注入宏的定义文件」，`config.h` 之外的场景（`.def` 定义文件、工程外 SDK 头、新增宏的新头文件、改了 `#include` 的源文件）要么慢要么完全不触发 | 判定改为「是否影响宏环境」：已跟踪定义文件（任意扩展名）/ 工程 Unit / 工程根 / 工程 include 与系统 include 目录 / 快照编译单元任一命中即刷新；快应用与「是否定义文件」解耦（快照签名有效即快应用），去抖 120/250/500ms 分级；非 C 扩展名定义文件建 per-file watcher（上限 + 降级告警）；前置头识别改逐源 `mtime+size` 缓存（源文件改 `#include` 立即生效）；`extraWatchFiles` 把工程外定义文件纳入 `-dM` 指纹；`-D` 超预算按使用次数保留并留痕 | ✔ 当前开发版 |
+| D-29 | AI 辅助开发经验难沉淀：每轮对话的根因/修复/验证只留在会话里，换轮次或换机器后无法复用；手工维护经验文档易漏 | 工作区级 AI 开发体系：`.github/copilot-instructions.md` + 路径级 instructions + Skills/Prompts/Agents + `.github/hooks/ai-experience.json`（`sessionStart` 注入 `INDEX.md` 近期经验、`userPromptSubmitted` 记基线、`agentStop` 归档到本机 `.cb-tools/ai-sessions/` 并在有业务改动但未新增/修改 `EXP-*.md` 或校验未通过时 `decision=block` 强制补写）；经验库 `docs/dev/experience/`（六段模板 + CLI `new/index/check/skip/status`）；不改扩展运行时/VSIX，不升版本 | ✔ 当前开发版 |
 | C-01 | 适配器未消费 launch 的 `stopOnEntry`（无首停） | 入口临时断点：`main` → `WinMain` → `wWinMain`，兜底程序入口地址（可重定位镜像跳过）；命中映射 `stopped(reason=entry)` | ✔ 0.8.129-dev |
 
 ## 2. 决策记录
@@ -111,6 +112,7 @@
 | 2026-11-20 | E3 观察项处置 | Rebuild/停调试确认移到 `claimBuildMutex()` 之前（`runBuildPreflight`），确认期间 Stop 返回“等待构建确认”；外部修改检测补 `.cbp` 事件 / tracker / 焦点 / 问询日志并新增宿主回归；工程树不含 target 层级按既有设计维持 |
 | 2026-12-11 | `.cbp` / `.workspace` 写入规范化 | 共享 `model/xml.ts`（TinyXML 转义/引号/数字实体）+ `model/xmlText.ts`（引号/注释/CDATA 感知扫描器）；canonical 严格对齐 `ProjectLoader::ExportTargetAsProject`（项目/目标/Unit 顺序、CommandsOnly 不写 output、Unit 按文件名排序、UnitsGlob 位置、Extensions 排序/空元素过滤）；`preserve` 保留最小 diff 但改为扫描器实现（除目标片段外逐字节相同）；未知节点/注释继续透传（CB 会丢弃，属有意差异）；`def_file` 不复刻 CB 的 `imp_lib` 条件笔误 |
 | 2026-12-14 | 工程文件编码/BOM 收口 | 统一 `model/projectTextFile.ts`；所有 canonical / 定点 / API / CLI / workspace 写入沿用原 UTF-8/GBK 与 BOM；canonical XML 声明随实际编码；新建文件 UTF-8 无 BOM；`preserve` 仍只改目标片段，不重写声明 |
+| 2026-12-17 | 工作区级 AI 开发体系 | 指令 + 路径级 instructions + 4 skills + 4 prompts + 3 agents + 3 个 Agent hooks；经验条目入库 `docs/dev/experience/`（脱敏、D4/D6 校验），原始会话/transcript 仅本机 `.cb-tools/ai-sessions/`；hook 异常永远放行、`stop_hook_active` 放行、同轮最多阻断 2 次、无业务改动只归档 |
 
 ## 3. 仍开放项
 

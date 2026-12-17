@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "command": "node tools/ai/hooks/session-start.js",
+        "timeoutSec": 20
+      }
+    ],
+    "userPromptSubmitted": [
+      {
+        "type": "command",
+        "command": "node tools/ai/hooks/round-start.js",
+        "timeoutSec": 20
+      }
+    ],
+    "agentStop": [
+      {
+        "type": "command",
+        "command": "node tools/ai/hooks/round-stop.js",
+        "timeoutSec": 20
+      }
+    ]
+  }
+}

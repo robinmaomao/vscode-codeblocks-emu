@@ -24,6 +24,8 @@ docs/
     backlog.md             未实现功能与不移植清单
     decisions.md           遗留问题决策
     progress.md            当前开发快照
+    ai-workflow.md         AI 开发工作流（指令 / Skills / Prompts / Agents / Hooks）
+    experience/            开发经验库（README + INDEX.md + EXP-*.md）
   testing/                 测试与验收
     strategy.md            分层测试方案
     coverage-matrix.md     覆盖矩阵（自动生成）
@@ -62,6 +64,8 @@ docs/
 | [dev/backlog.md](./dev/backlog.md) | 唯一“未实现 / 不移植”清单 |
 | [dev/decisions.md](./dev/decisions.md) | 历史核查项的处置结论 |
 | [dev/progress.md](./dev/progress.md) | 当前进度快照、构建命令、关键踩坑 |
+| [dev/ai-workflow.md](./dev/ai-workflow.md) | AI 开发工作流：常驻指令、路径级 instructions、Skills、Prompts、Agents、Hooks 与经验自动沉淀 |
+| [dev/experience/README.md](./dev/experience/README.md) | 开发经验库规范与每轮收口流程（条目见 [INDEX.md](./dev/experience/INDEX.md)） |
 
 ## 测试与验收
 
@@ -95,6 +99,7 @@ docs/
 - **性能基准**：构建链路变化后 `npm run perf:baseline`，再用 `npm run perf:report` 更新文档。
 - **视觉基线**：UI/WebView 变化后 `npm run visual:baseline`，随 PR 附基线 PNG。
 - **Release 页面**：新增/修改 `pages/<tag>.md` 后跑 `node tests/contract/gen-release-notes.js --check`；正文用 `--notes-file` 发布，标题只用纯版本号。
+- **AI 开发与经验库**：每轮结束按 [dev/experience/README.md](./dev/experience/README.md) 收口，跑 `npm run ai:experience -- check`（或 `npm run ai:experience:check`）；工作流与 hooks 排障见 [dev/ai-workflow.md](./dev/ai-workflow.md)。
 
 ## 敏感信息约定
 
