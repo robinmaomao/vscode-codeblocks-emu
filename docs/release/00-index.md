@@ -48,6 +48,7 @@
 | [0.10.2.md](./0.10.2.md) | 修复版：内置搜索不再被自动写入的构建产物排除项隐藏（只写 `files.watcherExclude`、旧 `search.exclude` 条目一次性迁移、新增 `Check Search Exclusions` 命令） |
 | [0.10.3.md](./0.10.3.md) | 修复版：`.cbp` / `.workspace` 写入规范化（TinyXML 转义、结构扫描器定点改写、canonical 对齐 `ExportTargetAsProject`、Unit 排序、未知节点保留、原编码/BOM 保持） |
 | [0.10.4.md](./0.10.4.md) | 修复版：clangd 头文件宏上下文改为 `-D` 注入、宏定义导航回原始头文件、保存/外部修改实时刷新、旧 context 文件清理 |
+| [0.10.5.md](./0.10.5.md) | 修复版：pre/post-build 脚本失败即停、stdin 接空设备不再卡在「仍在运行」，脚本输出进入统一诊断解析管线（Build Log / Problems 可跳转） |
 
 ## 分支预发布版本（branch prerelease）
 

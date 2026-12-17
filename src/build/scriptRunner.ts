@@ -207,6 +207,9 @@ export function runScriptCommand(
       // 不建控制台窗口：pre/post-build 脚本在 Windows 上同样会派生 cmd.exe，
       // 隐藏窗口可省去控制台创建/销毁（并避免任务管理器里出现一堆「控制台窗口主机」）
       windowsHide: true,
+      // 子进程 stdin 接空设备（Windows NUL / POSIX /dev/null）：默认的管道由父进程持有且从不写入，
+      // 脚本或工具里的 pause / set /p / choice / system("pause") 会永久等按键；接空设备后立即 EOF 返回。
+      stdio: ['ignore', 'pipe', 'pipe'],
       env,
     });
     // 注册进取消源：cancel() 时强杀整棵进程树
@@ -327,7 +330,13 @@ export function runScriptCommand(
   });
 }
 
-/** 依次执行多条脚本命令（可附加编译器 bin 目录到 PATH；cancel 提供时命令间检查 + 活动命令强杀） */
+/**
+ * 依次执行多条脚本命令（可附加编译器 bin 目录到 PATH；cancel 提供时命令间检查 + 活动命令强杀；任一条失败即停，对齐 CB OnJobEnd 清空命令队列）。
+ *
+ * @param onLog 命令行头 / 超时 / 后台进程 / 耗时等说明行；未提供 onOutputLine 时也接收缩进两空格的脚本输出行
+ * @param onOutputLine 可选：脚本 stdout/stderr 的原始解码行（未缩进、逐行实时）。提供后输出行只交给它，
+ *                     由调用方负责展示与诊断解析（构建引擎据此按 error/warning 着色并送入 OutputParser）
+ */
 export async function runScriptCommands(
   commands: string[],
   cwd: string,
@@ -335,6 +344,7 @@ export async function runScriptCommands(
   onLog?: (line: string) => void,
   extraPath?: string,
   cancel?: BuildCancelHandle,
+  onOutputLine?: (line: string) => void,
 ): Promise<boolean> {
   let ok = true;
   const total = commands.length;
@@ -350,8 +360,9 @@ export async function runScriptCommands(
     const enhanced = !!onLog && !buildLogPrefs().plain;
     if (onLog) onLog(buildLogPrefs().plain ? cmd : `${numbered} ${cmd}`);
     const t0 = Date.now();
-    // 实时输出（缩进两空格，与脚本命令区分层次）——不再等命令结束才回放，卡住期间也能看到进展
-    const streamLine = onLog ? (line: string) => onLog(`  ${line}`) : undefined;
+    // 实时输出——不再等命令结束才回放，卡住期间也能看到进展：
+    // 提供 onOutputLine 时原始未缩进行交由其展示/解析；否则经 onLog 输出缩进两空格的行（旧行为）。
+    const streamLine = onOutputLine ?? (onLog ? (line: string) => onLog(`  ${line}`) : undefined);
     // 心跳：长命令期间周期性提示，让「脚本自身慢/网络等待」与「扩展卡住」一眼可分
     let heartbeatTimer: NodeJS.Timeout | undefined;
     let heartbeatCount = 0;
@@ -384,7 +395,12 @@ export async function runScriptCommands(
         onLog(logT('  {0} took {1}s (the command\'s own runtime)', numbered, (elapsed / 1000).toFixed(1)));
       }
     }
-    if (!r.success) ok = false;
+    // 失败即停（对齐 CB OnJobEnd：compilergcc.cpp:4005-4029 清空命令队列并终止构建）：
+    // 任一条命令返回非 0（含超时）后不再执行后续脚本命令；取消由 cancel 强杀后同样在此收口。
+    if (!r.success) {
+      ok = false;
+      break;
+    }
   }
   return ok;
 }

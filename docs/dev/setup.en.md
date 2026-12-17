@@ -161,7 +161,7 @@ Manual smoke test:
 
 ```powershell
 npm.cmd run package                                   # = vsce package (auto compile + bundle + bundle:search)
-code.cmd --install-extension originium-ide-0.10.4.vsix --force
+code.cmd --install-extension originium-ide-0.10.5.vsix --force
 code.cmd --list-extensions --show-versions | Select-String originium
 ```
 

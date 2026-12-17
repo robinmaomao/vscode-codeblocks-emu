@@ -1,7 +1,7 @@
 # Originium IDE for Code::Blocks — Usage Guide
 
 > Language: **English** ｜ [中文](./usage.md)
-> Version: 0.10.4 ｜ Native port of Code::Blocks core features to VS Code, driving GCC / GDB directly, **without** `tasks.json` / `launch.json`.
+> Version: 0.10.5 ｜ Native port of Code::Blocks core features to VS Code, driving GCC / GDB directly, **without** `tasks.json` / `launch.json`.
 
 ---
 
@@ -50,7 +50,7 @@ Originium IDE for Code::Blocks is a "mini IDE kernel": it parses `.cbp` / `.work
 ### 2.1 Install from VSIX
 
 ```powershell
-code --install-extension originium-ide-0.10.4.vsix --force
+code --install-extension originium-ide-0.10.5.vsix --force
 ```
 
 ### 2.2 Build from source
@@ -58,7 +58,7 @@ code --install-extension originium-ide-0.10.4.vsix --force
 ```powershell
 npm install
 npm run package
-code --install-extension originium-ide-0.10.4.vsix --force
+code --install-extension originium-ide-0.10.5.vsix --force
 ```
 
 > `npm run package` = `vsce package` (before packaging, the `vscode:prepublish` hook runs `tsc` compilation (`dist/`, for local testing) + the **esbuild single-file bundle** (`bundle/extension.js`, the release entry));
@@ -269,7 +269,10 @@ Template directory: `<globalStorage>/templates/<id>/` (`template.json` manifest 
 - **Forced relink on compile item counts (aligned with CB)**: in Code::Blocks, stale files in the compile list produce an item (a log line or the command itself) and therefore force a link / repack (`directcommands.cpp:585`); the extension replicates this — files without an executable command (a custom empty command `buildCommand=" "`, unmatched tools), compile units with **real custom commands**, and **files with missing sources** (WARNING entries, else branch :562-566) all force a relink **on every build** (objects are never produced / sources are missing, consistent with CB; the build log notes the reason for the empty-command case).
 - **post-build gating**: a project-level post-build step runs only when the last target actually produced a compile/link/repack command (or the project sets alwaysRunPostBuildSteps) — a pure incremental build after a Rebuild no longer re-runs the post script.
 - **Script completion detection (aligned with CB)**: pre/post-build scripts treat **the exit of the command body (cmd.exe)** as the completion signal — background programs started by the script (`start`, `start /b`, GUI programs, daemons) no longer hold the build hostage (aligned with the Code::Blocks synchronous wait semantics; before the fix they kept the build waiting until they exited, and a measured `start /b` case wasted 5.1s). After the command exits, **the pipeline continues as soon as it has been quiet for about 0.25s** (tail output is still streamed live; the quiet period only confirms there is no in-flight data), **capped at 1.5s** (setting `codeblocks.build.scriptExitGraceMs`; `0` = finish immediately, fully aligned with CB); when a background process really exists the log prints an explanatory line (`[script i-N] background process is still running (it does not block the build…)`), and when a single command exceeds 3s a `took x.xs` line is printed for diagnosis (the `plainCbLog` mode prints neither). Scripts that **must wait for a background program** should use a foreground command or `start /wait`.
+- **Fail-fast on script commands (aligned with CB)**: the pre/post-build script commands run in order; as soon as one returns non-zero (including a timeout) the **remaining script commands are not executed** and the build is marked as failed (aligned with Code::Blocks `OnJobEnd`, which clears the command queue and aborts the build, `compilergcc.cpp:4005-4029`); a later script can no longer be launched after an earlier one has already failed.
+- **Script stdin is bound to the null device**: the script child process gets Windows `NUL` (POSIX `/dev/null`) on stdin while stdout/stderr are still streamed live; interactive waits inside scripts or tools such as `pause`, `set /p`, `choice` or `system("pause")` receive an immediate EOF and return instead of hanging the build forever on "still running" (protective enhancement: build scripts have no interactive input).
 - **Live streaming of script output**: stdout/stderr of script commands is **written line by line to the build log while the command runs** (indented by two spaces; output is no longer replayed only after the command finishes) — when a long run is blocked by a network drive (SMB reconnect), an upload service, etc., the log still shows progress instead of staying "completely blank".
+- **Diagnostic parsing for script output (aligned with CB)**: stdout/stderr of pre/post-build scripts is fed line by line into the same compiler diagnostic parser used for compilation output — `file:line:col: error/warning: …` (including `#error` and `fatal error:`) is written to the output channel at error / warning level (❌/⚠ marks in the normal channel, level coloring in the log channel, two-space indentation preserved) and also populates the **Problems** panel and the **Build Log** diagnostic tree (absolute paths with click-to-jump, next/previous error navigation and auto-focus on the first error), subject to the `codeblocks.maxReportedErrors` budget; plain text, `In file included from …` context lines and source excerpts do not produce diagnostics. Makefile mode (`reportToUi:false`) does not write the Build Log and still prints output as-is.
 - **Heartbeat lines for long commands**: from 5s of runtime, a script command prints `[script i-N] still running (x s)…` every 5s (the first line carries the hint "network drive/service wait → set a timeout inside the script, or click 'Stop Build' to terminate"), so you can tell "the script itself is slow / waiting on the network" from "the extension is stuck" at a glance (silent in `plainCbLog` mode).
 - **Optional timeout for script commands**: setting `codeblocks.build.scriptCommandTimeoutMs` (default `0` = no timeout, consistent with Code::Blocks' infinite wait; upper limit 3600000) — on timeout the **whole process tree of that command is forcefully killed**, the log prints a timeout line and the build is marked as failed. It suits blocking scenarios such as network drive reconnects inside scripts (`if not exist Z:\…`) and upload services (.NET default 100s timeout); it applies to script commands only and does not affect compilation/linking.
 - **Timeout kills the tree with no stragglers**: `taskkill /T /F` is a **snapshot** operation — descendants created after the snapshot escape; worse, if the command body has already exited before taskkill runs, the whole kill becomes a no-op (observed output "process not found"), the script keeps interpreting the remaining lines and may start `start /b` background processes (1–10s after the kill, new processes were still observed living on). Therefore, when a timeout is enabled, the extension **samples the command's process tree PIDs multiple times at runtime** (starting 150ms after launch, every 2.5s, at most 4 times; after the intermediate cmd exits, its children still point to that PID as PPID, so they can be traced), and after a timeout it reaps in rounds (6×800ms) on the rule "parent PID ∈ terminated set", so a terminated script does not quietly leave background processes behind. Background programs started by the script being killed along with it is expected behavior (timeout semantics = terminate the whole command tree); exit code note: a timed-out command is recorded as failed.

@@ -852,6 +852,7 @@ export class BuildEngine {
         (l) => this.output.info(l),
         this.compilerBinPath(),
         options.cancel,
+        this.scriptOutputHandler(options, this.project.basePath),
       ));
       if (options.cancel?.isCancelled()) {
         this.lastStats = { success: false, cancelled: true, compiledCount: 0, skippedCount: 0, failedCount: 0, linkSuccess: false, linkSkipped: true, hadCommands: false };
@@ -921,6 +922,7 @@ export class BuildEngine {
         (l) => this.output.info(l),
         this.compilerBinPath(),
         options.cancel,
+        this.scriptOutputHandler(options, this.project.basePath),
       ));
       if (options.cancel?.isCancelled()) {
         cancelled = true;
@@ -1534,7 +1536,7 @@ export class BuildEngine {
         if (!cmds.length) return true;
         this.output.info(logT('[Code::Blocks] Running target {0}-build script ({1})...', phase, target.title));
         this.lastCommands.push(...cmds);
-        const r = await runScriptCommands(cmds, this.project.basePath, macroVars, (l) => this.output.info(l), this.compilerBinPath(), options.cancel);
+        const r = await runScriptCommands(cmds, this.project.basePath, macroVars, (l) => this.output.info(l), this.compilerBinPath(), options.cancel, this.scriptOutputHandler(options, this.project.basePath));
         if (r) return true;
         if (options.cancel?.isCancelled()) return undefined;
         this.output.error(logT('[Code::Blocks] Target "{0}" {1}-build script failed', target.title, phase));
@@ -1568,7 +1570,7 @@ export class BuildEngine {
     if (preCommands.length) {
       this.output.info(logT('[Code::Blocks] Running target pre-build script ({0})...', target.title));
       this.lastCommands.push(...preCommands);
-      const preOk = await this.profTimeAsync(this.profPrefix + logT('target pre-build'), () => runScriptCommands(preCommands, this.project.basePath, macroVars, (l) => this.output.info(l), this.compilerBinPath(), options.cancel));
+      const preOk = await this.profTimeAsync(this.profPrefix + logT('target pre-build'), () => runScriptCommands(preCommands, this.project.basePath, macroVars, (l) => this.output.info(l), this.compilerBinPath(), options.cancel, this.scriptOutputHandler(options, this.project.basePath)));
       if (!preOk) {
         // 取消优先判定（被强杀的脚本进程返回失败，但语义是取消）
         if (options.cancel?.isCancelled()) {
@@ -2090,7 +2092,7 @@ export class BuildEngine {
     if (targetPost.length && (hasCommands || target.alwaysRunPostBuildSteps)) {
       this.output.info(logT('[Code::Blocks] Running target post-build script ({0})...', target.title));
       this.lastCommands.push(...targetPost);
-      const ok = await this.profTimeAsync(logT('{0}target post-build', this.profPrefix), () => runScriptCommands(targetPost, this.project.basePath, macroVars, (l) => this.output.info(l), extraPath, options.cancel));
+      const ok = await this.profTimeAsync(logT('{0}target post-build', this.profPrefix), () => runScriptCommands(targetPost, this.project.basePath, macroVars, (l) => this.output.info(l), extraPath, options.cancel, this.scriptOutputHandler(options, this.project.basePath)));
       if (!ok) {
         if (options.cancel?.isCancelled()) return false;
         this.output.error(logT('[Code::Blocks] Target "{0}" post-build script failed', target.title));
@@ -3140,7 +3142,6 @@ export class BuildEngine {
         slotReleased = true;
         this.liveSpawns -= 1;
       };
-      const parser = this.parser;
 
       // 累积原始字节，命令结束时统一解码（UTF-8 严格优先，回退 GBK），
       // 避免流式分块在「UTF-8 / GBK 多字节字符跨 chunk 边界」时误判编码。
@@ -3150,32 +3151,7 @@ export class BuildEngine {
       const processLines = (lines: string[]) => {
         // 每行只解析一次：严重级别 / Diagnostic / 文件 URI / 结构化上报共用同一份解析结果
         // （此前最多 4 次 parseLine ⇒ 4 倍正则开销，是大量输出时扩展宿主 CPU 的主要来源之一）
-        const wantDiagnostic = !!options.onDiagnostic;
-        const wantStructured = !!options.onStructuredDiagnostic;
-        for (const line of lines) {
-          if (!line) continue;
-          const parsed = parser.parseLine(line);
-          const severity = parsed?.type === CompilerLineType.Error
-            ? 'error' as const
-            : parsed?.type === CompilerLineType.Warning ? 'warning' as const : 'info' as const;
-          options.onLine?.(line, severity);
-          if (!parsed) continue;
-          // 链接期错误位置修正（注入的工程索引）：文件落到真实源码、必要时从段名补出行号
-          const resolved = parsed.file ? options.resolveFile?.(parsed, cwd) : undefined;
-          const effective = resolved?.line && resolved.line !== parsed.line
-            ? { ...parsed, line: resolved.line }
-            : parsed;
-          if (wantDiagnostic) {
-            const diag = parser.toDiagnosticFrom(effective);
-            if (diag) {
-              const uri = resolved?.file
-                ? vscode.Uri.file(resolved.file)
-                : parser.resolveFileUriFrom(parsed, cwd);
-              options.onDiagnostic?.(diag, uri);
-            }
-          }
-          if (wantStructured) this.emitStructuredDiagnosticFrom(effective, cwd, options, resolved?.file);
-        }
+        for (const line of lines) this.processOutputLine(line, cwd, options, (l, sev) => options.onLine?.(l, sev));
       };
 
       let retriedWithShell = false;
@@ -3237,6 +3213,55 @@ export class BuildEngine {
         });
       };
       wire(proc);
+    });
+  }
+
+  /**
+   * 单行子进程输出的统一处理（编译/链接命令与 pre/post-build 脚本共用）：
+   * parseLine 只跑一次，严重级别展示与 Problems / Build Log 结构化诊断共用同一份解析结果。
+   */
+  private processOutputLine(
+    line: string,
+    cwd: string,
+    options: BuildOptions,
+    emitLine?: (line: string, severity: 'error' | 'warning' | 'info') => void,
+  ): void {
+    if (!line) return;
+    const parser = this.parser;
+    const parsed = parser.parseLine(line);
+    const severity = parsed?.type === CompilerLineType.Error
+      ? 'error' as const
+      : parsed?.type === CompilerLineType.Warning ? 'warning' as const : 'info' as const;
+    emitLine?.(line, severity);
+    if (!parsed) return;
+    // 链接期错误位置修正（注入的工程索引）：文件落到真实源码、必要时从段名补出行号
+    const resolved = parsed.file ? options.resolveFile?.(parsed, cwd) : undefined;
+    const effective = resolved?.line && resolved.line !== parsed.line
+      ? { ...parsed, line: resolved.line }
+      : parsed;
+    if (options.onDiagnostic) {
+      const diag = parser.toDiagnosticFrom(effective);
+      if (diag) {
+        const uri = resolved?.file
+          ? vscode.Uri.file(resolved.file)
+          : parser.resolveFileUriFrom(parsed, cwd);
+        options.onDiagnostic(diag, uri);
+      }
+    }
+    if (options.onStructuredDiagnostic) this.emitStructuredDiagnosticFrom(effective, cwd, options, resolved?.file);
+  }
+
+  /**
+   * pre/post-build 脚本输出行处理器（交给 runScriptCommands 的 onOutputLine）：
+   * 保留两空格缩进（与 [script i-N] 命令行区分层次），按解析出的级别写输出通道（error/warning/info，
+   * 普通通道带 ❌/⚠ 标记、plain 模式纯文本），并走与编译输出相同的诊断分发（Problems + Build Log）。
+   */
+  private scriptOutputHandler(options: BuildOptions, cwd: string): (line: string) => void {
+    return (line: string) => this.processOutputLine(line, cwd, options, (l, severity) => {
+      const indented = `  ${l}`;
+      if (severity === 'error') this.output.error(indented);
+      else if (severity === 'warning') this.output.warn(indented);
+      else this.output.info(indented);
     });
   }
 

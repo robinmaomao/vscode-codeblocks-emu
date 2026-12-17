@@ -3,6 +3,19 @@
 本文件记录**正式版**里程碑；近期 dev 迭代的逐轮发布说明见 [`docs/release/`](./docs/release/)（`0.8.xx-dev.md`），
 `0.8.76`–`0.8.128` 的 dev 说明已合并归档到 [`docs/release/archive/`](./docs/release/archive/)；版本号与维护约定见 [`docs/release/00-index.md`](./docs/release/00-index.md)。
 
+## 0.10.5 — 2026-12-17
+
+> 修复版：pre/post-build 脚本失败即停、stdin 接空设备不再卡在「仍在运行」，脚本输出进入统一诊断解析管线（Build Log / Problems 可跳转）。
+
+- **脚本失败即停（对齐 CB）**：`runScriptCommands` 任一条脚本命令返回非 0（含超时）后立即停止，不再执行后续命令并判构建失败（对齐 Code::Blocks `OnJobEnd` 清空命令队列并终止构建，`compilergcc.cpp:4005-4029`）。
+- **脚本 stdin 接空设备**：脚本子进程的 `stdio` 改为 `['ignore', 'pipe', 'pipe']`（Windows `NUL` / POSIX `/dev/null`），stdout/stderr 仍实时流式读取；脚本或构建工具里的 `pause`、`set /p`、`choice`、`system("pause")` 等交互等待立即 EOF 返回，不再永久卡在 `still running` 心跳。
+- **脚本输出诊断解析**：`BuildEngine` 抽取 `processOutputLine` 统一处理编译输出与脚本输出（`parseLine` 每行只跑一次）；新增 `scriptOutputHandler` 把脚本输出行送入同一管线——error/warning 分级写输出通道（保留两空格缩进，普通通道带 ❌/⚠ 标记）、发布 Problems 诊断（绝对路径 URI 可跳转）、进入 Build Log 结构化诊断（受 `maxReportedErrors` 预算约束、自动聚焦首个错误）；项目级 pre/post、目标级 pre/post 与 CommandsOnly 目标 5 处调用点全部接入。
+- **不误报**：普通文本、`In file included from …` 上下文与源码摘录行不产生诊断；Makefile 模式（`reportToUi:false`）不写 Build Log，保持既有行为。
+- **测试**：新增 `test-script-output-diagnostics`（22 断言：分级标记、Problems URI/行列、Build Log 结构化诊断、预算截断、普通/上下文行不误报）；`test-script-runner-exit` 新增失败即停、`pause` 不阻塞与 `onOutputLine` 契约（72 断言）。
+- **文档**：使用说明（中英）与对齐对照补充脚本失败即停、stdin 空设备与脚本输出诊断解析；新增本版发布说明与测试报告。
+- **未改变**：命令 **142** / 设置 **100** / 视图 6 / 键位 34；`codeblocks.build.scriptExitGraceMs`、`scriptCommandTimeoutMs`、`plainCbLog` 语义不变。
+- 验证：契约 **3/3**（44 + 7 + 803）、无头 **TOTAL=248 / FAIL=0 / SKIP=1**、e2e 构建 **48** 断言、打包冒烟 **17** 断言；真实 `xmaker` 缺失输入文件时约 0.2s 返回并报错。
+
 ## 0.10.4 — 2026-12-15
 
 > 修复版：clangd 头文件宏上下文改为 `-D` 注入，宏的 Go to Definition 回到原始头文件。

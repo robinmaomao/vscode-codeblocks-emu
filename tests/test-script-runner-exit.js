@@ -304,6 +304,42 @@ const BG_CMD = 'start "" /b ping -n 6 127.0.0.1 >nul';
     }
   }
 
+  // 14. 失败即停（对齐 CB OnJobEnd 清空命令队列）+ 子进程 stdin 接空设备：
+  //     修复前：任一条 pre/post-build 命令失败后仍继续执行后续命令；且子进程 stdin 是永不关闭的管道，
+  //     脚本/工具里的 pause（如 riscv32-elf-xmaker 打不开输入文件时的 system("pause")）会永久阻塞构建。
+  {
+    const nodeExe = `"${process.execPath}"`;
+    const ffLogs = [];
+    const ffOk = await runScriptCommands(
+      [`${nodeExe} -e "process.exit(3)"`, `${nodeExe} -e "console.log('PB_AFTER_FAIL')"`],
+      process.cwd(), {}, (l) => ffLogs.push(l),
+    );
+    check('失败即停：返回失败', ffOk === false, ffOk, false);
+    check('失败即停：第一条命令已执行', ffLogs.some((l) => /\[script 1-2\]/.test(l)), ffLogs, '[script 1-2]');
+    check('失败即停：后续命令不再执行', !ffLogs.some((l) => /\[script 2-2\]/.test(l) || /PB_AFTER_FAIL/.test(l)), ffLogs, 'no [script 2-2] / PB_AFTER_FAIL');
+
+    const pauseT0 = Date.now();
+    const pauseRes = await runScriptCommand(process.platform === 'win32' ? 'pause' : 'read x', process.cwd(), {});
+    const pauseMs = Date.now() - pauseT0;
+    check('交互等待：pause/read 立即 EOF 返回（<3s，修复前无限阻塞）', pauseMs < 3000, pauseMs, '<3000ms');
+    check('交互等待：命令已退出（stdout/stderr 管道已关闭）', pauseRes.trailingBackground !== true, pauseRes.trailingBackground, undefined);
+  }
+
+  // 15. onOutputLine（构建引擎用于诊断解析）：接收原始未缩进行；onLog 只保留命令行头/说明行；
+  //     不传 onOutputLine 时保持旧行为（onLog 收缩进两空格的输出行）。
+  {
+    const logLines = [];
+    const rawLines = [];
+    const okRaw = await runScriptCommands(['echo PB_RAW'], process.cwd(), {}, (l) => logLines.push(l), undefined, undefined, (l) => rawLines.push(l));
+    check('onOutputLine：命令成功', okRaw === true, okRaw, true);
+    check('onOutputLine：收到未缩进原始行', rawLines.some((l) => /^PB_RAW\s*$/.test(l)), rawLines, 'PB_RAW');
+    check('onOutputLine：onLog 仍收到命令行头', logLines.some((l) => /\[script 1-1\] echo PB_RAW/.test(l)), logLines, '[script 1-1] echo PB_RAW');
+    check('onOutputLine：onLog 不再重复收到缩进输出行', !logLines.some((l) => /^\s+PB_RAW\s*$/.test(l)), logLines, 'no indented PB_RAW');
+    const legacyLines = [];
+    await runScriptCommands(['echo PB_LEGACY'], process.cwd(), {}, (l) => legacyLines.push(l));
+    check('onOutputLine 缺省：旧行为保留（onLog 收缩进两空格输出）', legacyLines.some((l) => /^  PB_LEGACY\s*$/.test(l)), legacyLines, '  PB_LEGACY');
+  }
+
   await Promise.resolve();
   // 失败清单放最后：run-all 在失败时只打印输出尾部（最后 25 行），这样 CI 上也能直接看到是哪条断言
   if (fail) for (const f of failedNames) console.log('FAIL ' + f);

@@ -66,6 +66,8 @@
 | up-to-date 提示 | "Target is up to date." | 「目标已是最新」 |
 | post-build 门控 | 最后目标 `hasCommands` 或 alwaysRunPostBuildSteps 才跑项目 post | `hadCommands` 同语义 |
 | 脚本命令结束判定 | 同步等待**命令本体**（`wxExecute`）：脚本启动的后台程序不阻塞构建 | `spawn` 的 `exit` 事件为结束信号 + 管道排空宽限（`build.scriptExitGraceMs` 默认 1500ms，0 = 完全对齐）；宽限是上限，退出后管道安静约 250ms 即继续，管道关闭立即继续 |
+| 脚本命令失败语义 / stdin | 任一命令非 0 退出即清空命令队列并终止构建（`OnJobEnd`，`compilergcc.cpp:4005-4029`） | 任一条 `success=false`（非 0 / 超时）即 `break` 停止后续脚本命令并判失败（对齐 CB）；子进程 stdin 接空设备（`NUL` / `/dev/null`），`pause` / `set /p` / `choice` / `system("pause")` 等交互等待立即 EOF 返回（保护性增强，构建脚本无交互输入） |
+| 脚本输出诊断 | 编译器消息面板逐行解析 pre/post-build 脚本输出（与编译输出同一组正则） | 脚本 stdout/stderr 走与编译输出相同的 `OutputParser` 管线：error/warning 分级写入输出通道（保留两空格缩进），并发布 Problems + Build Log 诊断（绝对 URI 可跳转、`maxReportedErrors` 预算、自动聚焦首个错误）；普通文本 / `In file included from …` 上下文 / 源码摘录行不产生诊断 |
 | 脚本命令编号 | 无（直接打印命令） | `[script 1-3]` 编号（有意增强，防链接误判） |
 | 编译进度 | 逐文件 `Compiling/Compiled` | 单行完成式 `✔️ [Compiled] 123-248 xxx.c (2.0s)`（有意增强，无交错） |
 | 错误/警告解析 | 编译器 XML 正则 + 严重级别 | 同正则移植 + 官方日志级别着色 |

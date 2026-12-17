@@ -1,6 +1,6 @@
 # 测试与验收归档索引
 
-> 本目录保存历史版本的测试报告、功能审计与 E3 手工验收记录；**当前版本**报告在 [`../test-report-0.10.4.md`](../test-report-0.10.4.md)。
+> 本目录保存历史版本的测试报告、功能审计与 E3 手工验收记录；**当前版本**报告在 [`../test-report-0.10.5.md`](../test-report-0.10.5.md)。
 > 测试方案见 [`../strategy.md`](../strategy.md)，发布说明索引见 [`../../release/00-index.md`](../../release/00-index.md)。
 
 ## 测试报告
@@ -26,6 +26,7 @@
 | [test-report-0.10.0-archive.md](./test-report-0.10.0-archive.md) | 0.10.0 更名与 Agent 变更审计/撤销 |
 | [test-report-0.10.1-archive.md](./test-report-0.10.1-archive.md) | 0.10.1 clangd 外部改动诊断刷新 |
 | [test-report-0.10.2-archive.md](./test-report-0.10.2-archive.md) | 0.10.2 内置搜索排除项修复（只写 `files.watcherExclude` + 旧数据迁移） |
+| [test-report-0.10.4-archive.md](./test-report-0.10.4-archive.md) | 0.10.4 clangd 头文件宏上下文改为 `-D` 注入 + 宏定义导航回原始头文件 |
 | [test-report-0.10.3.md](./test-report-0.10.3.md) | 0.10.3 `.cbp` / `.workspace` 写入规范化 + clangd 自动头文件宏上下文 |
 
 ## 功能审计

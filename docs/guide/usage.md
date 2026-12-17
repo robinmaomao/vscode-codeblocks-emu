@@ -2,7 +2,7 @@
 
 > 语言：**中文** ｜ [English](./usage.en.md)
 >
-> 版本：0.10.4 ｜ 本扩展为 Code::Blocks 核心功能的原生移植，直接驱动 GCC / GDB，**不依赖** `tasks.json` / `launch.json`。
+> 版本：0.10.5 ｜ 本扩展为 Code::Blocks 核心功能的原生移植，直接驱动 GCC / GDB，**不依赖** `tasks.json` / `launch.json`。
 
 ---
 
@@ -51,7 +51,7 @@ Originium IDE for Code::Blocks 是一个「迷你 IDE 内核」：直接解析 `
 ### 2.1 从 VSIX 安装
 
 ```powershell
-code --install-extension originium-ide-0.10.4.vsix --force
+code --install-extension originium-ide-0.10.5.vsix --force
 ```
 
 ### 2.2 从源码构建
@@ -59,7 +59,7 @@ code --install-extension originium-ide-0.10.4.vsix --force
 ```powershell
 npm install
 npm run package
-code --install-extension originium-ide-0.10.4.vsix --force
+code --install-extension originium-ide-0.10.5.vsix --force
 ```
 
 > `npm run package` = `vsce package`（打包前自动执行 `vscode:prepublish` 钩子 = `tsc` 编译（`dist/`，本地测试用）+ **esbuild 单文件打包**（`bundle/extension.js`，发布入口））；
@@ -270,7 +270,10 @@ code --extensionDevelopmentPath="." --disable-extensions --new-window
 - **编译条目计数强制重链（对齐 CB）**：编译列表中过期的文件在 Code::Blocks 中会产生条目（日志行或命令本身）并因此强制链接 / 重新打包（`directcommands.cpp:585`）；扩展复刻——无可执行命令的文件（自定义空命令 `buildCommand=" "`、工具未匹配）、**真实自定义命令**的编译单元、以及**源缺失的文件**（WARNING 条目，else 分支 :562-566）均使**每次构建强制重链**（对象永不产生/源缺失，与 CB 一致；空命令类构建日志会注明原因）。
 - **post-build 门控**：项目级 post-build 仅在最后一个目标实际产生编译/链接/打包命令（或项目设置 alwaysRunPostBuildSteps）时执行——Rebuild 后的纯增量构建不再重复执行 post 脚本。
 - **脚本结束判定（对齐 CB）**：pre/post-build 脚本以**命令本体（cmd.exe）退出**为结束信号——脚本里启动的后台程序（`start`、`start /b`、GUI 程序、守护进程）不再拖住构建（对齐 Code::Blocks 的同步等待语义；修复前会被它们拖到退出为止，实测 `start /b` 场景白等 5.1s）。命令退出后，**管道安静约 0.25s 即继续**（尾部输出仍是实时流式读取，安静期只用于确认没有在途数据），**最多不超过 1.5s**（设置 `codeblocks.build.scriptExitGraceMs`，设 `0` = 立即结束、完全对齐 CB）；确有后台进程时日志给出说明行（`[script i-N] 后台进程仍在运行（不阻塞构建…）`），单条命令超过 3s 时给出 `耗时 x.xs` 行便于定位（`plainCbLog` 模式不输出这两类提示）。**需等后台程序结束**的脚本请改用前台命令或 `start /wait`。
+- **脚本失败即停（对齐 CB）**：pre/post-build 的多条脚本命令按顺序执行，任一条返回非 0（含超时）即**不再执行后续脚本命令**并判构建失败（对齐 Code::Blocks `OnJobEnd` 清空命令队列并终止构建，`compilergcc.cpp:4005-4029`）；不会再出现前一条已失败、后续脚本仍被启动的情况。
+- **脚本 stdin 接空设备**：脚本子进程的 stdin 接 Windows `NUL`（POSIX `/dev/null`），stdout/stderr 仍实时流式读取；脚本或工具里的 `pause`、`set /p`、`choice`、`system("pause")` 等交互等待会立即得到 EOF 返回，不会让构建永久卡在「仍在运行」（保护性增强：构建脚本没有交互输入）。
 - **脚本输出实时流式**：脚本命令的 stdout/stderr **边运行边逐行写入构建日志**（缩进两空格；不再等命令结束才回放）——长时间运行/被网络盘（SMB 重连）、上传服务等阻塞时，日志仍能看到进展，不会「一片空白」。
+- **脚本输出诊断解析（对齐 CB）**：pre/post-build 脚本的 stdout/stderr 逐行交给与编译输出相同的编译器诊断解析器——`file:line:col: error/warning: …`（含 `#error`、`fatal error:`）按 error / warning 级别写入输出通道（普通通道带 ❌/⚠ 标记、日志通道按级别着色，仍保留两空格缩进），同时进入 **Problems** 与 **Build Log** 诊断树（绝对路径可跳转、支持上/下一个错误导航与自动聚焦首个错误），并受 `codeblocks.maxReportedErrors` 预算约束；普通文本、`In file included from …` 上下文与源码摘录行不产生诊断。Makefile 模式（`reportToUi:false`）不写 Build Log，仍按原样输出。
 - **长命令心跳行**：脚本命令运行超过 5s 起，每 5s 输出一行 `[script i-N] 仍在运行 (x s)…`（首条附「网络盘/服务等待 → 可在脚本内设置超时，或点『停止构建』终止」提示），可一眼区分「脚本自身慢/网络等待」与「扩展卡住」（`plainCbLog` 模式静默）。
 - **脚本命令可选超时**：设置 `codeblocks.build.scriptCommandTimeoutMs`（默认 `0` = 不超时，与 Code::Blocks 的无限等待一致；上限 3600000）——超时后**强杀该命令的整棵进程树**、日志给出超时行、构建记为失败。适用于脚本里的网络盘重连（`if not exist Z:\…`）、上传服务（.NET 默认 100s 超时）等阻塞场景；仅作用于脚本命令，不影响编译/链接。
 - **超时杀树不留残兵**：`taskkill /T /F` 是**瞬时快照**式的——快照之后才产生的子孙会逃逸；若在 taskkill 执行前命令本体已退出，整次杀树更会变成空操作（实测输出「没有找到进程」），此时脚本仍继续解释后续行、可能启动 `start /b` 后台进程（实测杀树后 1~10s 仍出现新进程且长期存活）。扩展因此在超时启用时**运行期多次采集命令的进程树 PID**（启动 150ms 后起，每 2.5s 一次、最多 4 次；中间 cmd 退出后其子进程的 PPID 仍指向该 PID，可据此追溯），超时后按「父 PID ∈ 已终止集合」多轮（6×800ms）收割，避免脚本被终止后悄悄留下后台进程。脚本启动后台程序会连带被终止属于预期行为（超时语义 = 终止整棵命令树）；退出码说明：超时命令记为失败。

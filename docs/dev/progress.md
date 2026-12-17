@@ -67,7 +67,7 @@ npm.cmd run compile
 npm.cmd run package
 
 # 安装（版本号以 package.json 为准）
-code --install-extension "originium-ide-0.10.4.vsix" --force
+code --install-extension "originium-ide-0.10.5.vsix" --force
 
 # 全量回归测试
 npm.cmd test
@@ -95,7 +95,7 @@ npm.cmd test
 ## 九、版本历史
 
 逐版本里程碑与发布说明见 [release/00-index.md](../release/00-index.md)，正式版汇总见 [CHANGELOG](../../CHANGELOG.md)。
-当前版本 **0.10.4**（clangd 头文件宏上下文改为 `-D` 注入；`-dD` 惰性提取宏定义位置并由 DefinitionProvider 导航回原始头文件；保存宏定义头文件（文件名任意）约 1–2 秒内生效——快照复用 + 120ms 去抖 + 立即重启 + 会话级宏缓存；旧 context 文件自动清理；触发面与文件名/扩展名解耦，含 `.def`/工程外 SDK 头/改了 `#include` 的源文件）。
+当前版本 **0.10.5**（pre/post-build 脚本失败即停 + 子进程 stdin 接空设备，不再卡在 `still running`；脚本输出送入与编译输出相同的诊断解析管线：error/warning 分级着色、Problems 与 Build Log 诊断可跳转、受 `maxReportedErrors` 预算约束、普通/上下文行不误报）。
 
 ## Agent 控制（0.9.0 起）
 
